@@ -1,116 +1,66 @@
 ![Glacier.Agent Banner](assets/banner.jpg)
 
-# 🤖 Glacier.Agent (Pillar 14)
-## *Pure C# .NET 10 Autonomous Agent Runtime, Compressed SIMD Radix Trie Tokenizer, Trained IVF-PQ / HNSW Vector Index, Native AOT CLI, and Source-Generated MCP Event Bus*
+# Glacier.Agent
+
+[![NuGet CI](https://github.com/ian-cowley/Glacier.Agent/actions/workflows/publish-nuget.yml/badge.svg)](https://github.com/ian-cowley/Glacier.Agent/actions/workflows/publish-nuget.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![.NET 10](https://img.shields.io/badge/.NET-10.0-purple.svg)
+![NativeAOT](https://img.shields.io/badge/NativeAOT-Compatible-brightgreen.svg)
+
+`Glacier.Agent` is a pure C# autonomous agent runtime library for .NET 10 with full Native AOT and trimmer compatibility. It pairs an LLM tool-execution loop and multi-agent actor swarm with an OS-isolated process sandbox, compressed SIMD radix-trie tokenizer, in-process HNSW and IVF-PQ vector indexing, source-generated MCP client/server transport, and disk session storage.
 
 ---
 
-[![.NET 10](https://img.shields.io/badge/.NET-10.0-blue.svg)](https://dotnet.microsoft.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Zero Allocations](https://img.shields.io/badge/Allocations-Zero%20Heap%20Hotpaths-brightgreen.svg)]()
-[![Native AOT](https://img.shields.io/badge/Native%20AOT-100%25%20Trim%20Clean-purple.svg)]()
-[![Website](https://img.shields.io/badge/Website-glaciersoftware.dev-66fcf1.svg)](https://glaciersoftware.dev/)
-[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-Support-orange.svg?logo=buy-me-a-coffee)](https://buymeacoffee.com/glaciersoftware)
+## Install
 
-## 1. Executive Overview
-
-**Glacier.Agent** is a 100% pure C# .NET 10 autonomous agent runtime built with zero reflection and full Native AOT / trim compatibility (`IsAotCompatible=true`, `EnableTrimAnalyzer=true`). It provides:
-
-- **Compressed SIMD Radix Trie Tokenizer (`Glacier.Agent.Tokenizer`)**: Pure C# longest-prefix / byte-fallback tokenizer with unary-chain radix path compression, AVX2 32-byte parallel child key matching, and full 256-byte fanout overflow support with zero heap allocations on `Encode` / `Decode` hot paths.
-- **Native AOT Command-Line Engine (`Glacier.Agent.CommandLine`)**: Zero-reflection CLI command, option, and flag parser designed for instant Native AOT startup.
-- **In-Process Vector Indexing (`Glacier.Agent.VectorIdx`)**: Thread-safe multi-layer HNSW graph (`HnswVectorIndex`) and k-means trained IVF-PQ product quantization (`IvfPqVectorIndex.Train`) supporting `SquaredL2`, `Cosine`, and `DotProduct` SIMD distance metrics.
-- **Reactive Actor Swarm & LLM Execution Engine (`Glacier.Agent.Runtime`)**: Message-driven `AgentActor` mailbox loop with `ActorSupervisor` fault isolation, `MultiAgentSwarm` routing, and `AgentExecutionEngine` supporting pluggable `IAgentChatModel` multi-step tool loops (`ExecuteLoopAsync`), structured JSON tool calls (`{"tool":"...","arguments":{...}}`), and `<|tool_call|>` directives.
-- **Zero-Reflection Model Context Protocol (`Glacier.Agent.Mcp`)**: Pure C# JSON-RPC 2.0 streaming MCP client and server (`McpClient`, `McpServer`, `StreamMcpTransport`, `InMemoryMcpTransport`) powered by source-generated `System.Text.Json` serialization (`AgentMcpJsonContext`).
-
----
-
-## 2. Architecture & Subsystems
-
-<p align="center">
-  <img src="assets/architecture.jpg" alt="Glacier.Agent Architecture Blueprint" width="100%" />
-</p>
-
+```bash
+dotnet add package Glacier.Agent
 ```
-                                Glacier.Agent Pipeline
- ┌────────────────────────────────────────────────────────────────────────────────────────┐
- │                             Autonomous Agent Runtime                                   │
- │       IAgentRuntime, IAgentChatModel, AgentExecutionEngine, MultiAgentSwarm            │
- └──────────────┬────────────────────────────┬────────────────────────────┬───────────────┘
-                │                            │                            │
- ┌──────────────▼─────────────┐ ┌────────────▼─────────────┐ ┌───────────▼──────────────┐
- │   Glacier.Agent.Tokenizer  │ │  Glacier.Agent.VectorIdx │ │    Glacier.Agent.Mcp     │
- │ • Compressed Radix Trie    │ │ • Thread-Safe HNSW Graph │ │ • Source-Gen JSON-RPC 2.0│
- │ • AVX2 + 256-Edge Fanout   │ │ • K-Means Trained IVF-PQ │ │ • Native MCP Client/Serv │
- │ • Zero-Alloc Span<int> Out │ │ • AVX-512/AVX2 Distances │ │ • Thread-Safe Streams    │
- └──────────────┬─────────────┘ └────────────┬─────────────┘ └───────────┬──────────────┘
-                │                            │                           │
-                └────────────────────────────┼───────────────────────────┘
-                                             ▼
- ┌────────────────────────────────────────────────────────────────────────────────────────┐
- │                             Glacier.Agent.CommandLine                                  │
- │ ┌──────────────────────────────────────────────────┐ ┌───────────────────────────────┐ │
- │ │            Zero-Reflection CLI Engine            │ │       Native AOT Hardening    │ │
- │ │ Subcommands, options, aliases & defaults         │ │ IsAotCompatible + Trim Clean  │ │
- │ └──────────────────────────────────────────────────┘ └───────────────────────────────┘ │
- └────────────────────────────────────────────────────────────────────────────────────────┘
+
+Or build and test from source:
+
+```bash
+git clone https://github.com/ian-cowley/Glacier.Agent.git
+cd Glacier.Agent
+dotnet test Glacier.Agent.slnx -c Release
 ```
 
 ---
 
-## 3. Quickstart & Examples
+## Quick Start
 
-### 3.1 Compressed SIMD Radix Trie Tokenizer
+Tokenize UTF-8 text and index embeddings in-process:
+
 ```csharp
 using System.Text;
 using Glacier.Agent.Tokenizer;
-
-var tokenizer = SimdRadixTrieTokenizer.CreateDefault();
-byte[] utf8Input = Encoding.UTF8.GetBytes("public sealed class AgentEngine { }");
-
-Span<int> tokens = stackalloc int[128];
-int tokenCount = tokenizer.Encode(utf8Input, tokens);
-
-Span<byte> decodedBytes = stackalloc byte[256];
-int bytesWritten = tokenizer.Decode(tokens[..tokenCount], decodedBytes);
-```
-
-### 3.2 In-Process Vector Index (HNSW & K-Means Trained IVF-PQ)
-```csharp
 using Glacier.Agent.VectorIdx;
 
-// 1. Thread-Safe Hierarchical Navigable Small World (HNSW)
+var tokenizer = SimdRadixTrieTokenizer.CreateDefault();
+byte[] utf8 = Encoding.UTF8.GetBytes("public sealed class AgentEngine { }");
+Span<int> tokens = stackalloc int[128];
+int count = tokenizer.Encode(utf8, tokens);
+
 using var hnsw = new HnswVectorIndex(dimension: 128, DistanceMetric.Cosine, m: 16, efConstruction: 64, efSearch: 32);
 hnsw.Add(id: 1001, vectorSpan);
-
-Span<long> outIds = stackalloc long[10];
-Span<float> outDistances = stackalloc float[10];
-int results = hnsw.Search(queryVectorSpan, outIds, outDistances, topK: 10);
-
-// 2. Inverted File with Product Quantization (IVF-PQ)
-using var ivf = new IvfPqVectorIndex(dimension: 128, numSubVectors: 8, numClusters: 16, DistanceMetric.SquaredL2);
-ivf.Train(trainingVectors, maxIterations: 15);
-ivf.Add(id: 1001, vectorSpan);
-int ivfResults = ivf.Search(queryVectorSpan, outIds, outDistances, topK: 10);
+Span<long> hitIds = stackalloc long[10];
+Span<float> hitDistances = stackalloc float[10];
+int hits = hnsw.Search(querySpan, hitIds, hitDistances, topK: 10);
 ```
 
-### 3.3 Autonomous Agent Execution Loop (`IAgentChatModel`)
+Run an autonomous tool loop or attach an in-memory/stdio MCP server:
+
 ```csharp
+using Glacier.Agent.Mcp;
 using Glacier.Agent.Runtime;
 
 using var engine = new AgentExecutionEngine("coordinator", chatModel);
 engine.RegisterTool(DelegateAgentTool.Create("calculator", "Math evaluator", "{}", args => "42"));
-
 AgentResponse final = await engine.ExecuteLoopAsync("session-1", "Compute 6 * 7", maxSteps: 6);
-```
-
-### 3.4 Native Model Context Protocol (MCP) Client & Server
-```csharp
-using Glacier.Agent.Mcp;
 
 var (clientTransport, serverTransport) = InMemoryMcpTransport.CreateConnectedPair();
-
 await using var server = new McpServer(serverTransport);
-server.RegisterTool(new McpTool("fetch_data", "Fetches DB record"), (args, ct) =>
+server.RegisterTool(new McpTool("fetch_data", "Fetches record"), (args, ct) =>
     ValueTask.FromResult(McpToolCallResult.Success("{\"status\":\"ok\"}")));
 server.Start();
 
@@ -121,30 +71,51 @@ var toolResult = await client.CallToolAsync("fetch_data", "{}");
 
 ---
 
-## 4. Verification Commands
+## What You Can Do
 
-```bash
-# Build Release (0 errors, 0 warnings)
-dotnet build -c Release
-
-# Run Unit Tests
-dotnet test -c Release
-
-# Run Microbenchmarks
-dotnet run --project benchmarks/Glacier.Agent.Benchmarks/Glacier.Agent.Benchmarks.csproj -c Release
-
-# Security Secret Check (Zero Secrets Policy)
-python scripts/security_check.py Glacier.Agent
-```
+- **Autonomous Loops & Actor Swarms (`Glacier.Agent.Runtime`):** Run multi-step `IAgentChatModel` tool loops (`AgentExecutionEngine`), isolate message-driven `AgentActor` loops under `ActorSupervisor`, and coordinate agents through `MultiAgentSwarm`.
+- **LLM Clients, Sessions & Telemetry (`Llm`, `Sessions`, `Telemetry`):** Call OpenAI-compatible or Gemini APIs (`OpenAiService`, `GeminiService`, `LlmServiceChatModel`), persist conversation transcripts (`FileSessionProvider`, `MemorySessionProvider`), and emit OpenTelemetry spans (`AgentTelemetry`).
+- **OS Process Sandboxing (`Glacier.Agent.Sandbox`):** Execute untrusted tools inside Win32 Job Objects / AppContainer on Windows and `clone3`/`unshare` namespaces + `pivot_root` + `seccomp-bpf` on Linux (failing closed when namespace isolation is required on unsupported hosts).
+- **MCP, CLI & Vector Subsystems:** Connect MCP tools without reflection (`McpClient`, `McpServer`, `McpToolAdapter`), build Native AOT command parsers (`CliApp`), tokenize with AVX2 radix tries (`SimdRadixTrieTokenizer`), and search `HnswVectorIndex` / `IvfPqVectorIndex`.
 
 ---
 
-## Credits
+## Platform & Compatibility
 
-Developed by **Ian Cowley** and **Antigravity (Google DeepMind)**.
+- **Runtime:** .NET 10 (`net10.0`), `IsAotCompatible=true`, `EnableTrimAnalyzer=true`.
+- **Sandboxing:** Native Windows (`WindowsSandboxBackend`) and Linux (`LinuxSandboxBackend`); non-Windows/non-Linux hosts throw `PlatformNotSupportedException` when `EnableNamespaceIsolation` is enabled.
 
 ---
 
-## License
+## Benchmarks
 
-Licensed under the [MIT License](LICENSE). Copyright (c) 2026 Ian Cowley.
+Measured in `Release` on Windows 11 with an AMD Ryzen AI 9 HX 370 (Zen 5, AVX-512). Reproduce with `dotnet run --project benchmarks/Glacier.Agent.Benchmarks/Glacier.Agent.Benchmarks.csproj -c Release`:
+
+| Component | Workload | Throughput | Mean Latency |
+| :--- | :--- | ---: | ---: |
+| `SimdRadixTrieTokenizer.Encode` | 1,000,000 iterations (209 tokens/iter) | 242,397,448 tokens/s | 862 ms total |
+| `CliApp.Run` | Cold / warm dispatch (`200,000` iters) | 985,659 dispatches/s | 2.348 ms cold |
+| `HnswVectorIndex.Search` | `5,000` 128-dim vectors, `topK=10` | 63,625 queries/s | 15.7 us/query |
+| `IvfPqVectorIndex.Search` | `5,000` 128-dim vectors, `topK=10` | 17,681 queries/s | 56.6 us/query |
+| `AgentActor.TrySend` | `500,000` mailbox messages | 7,522,496 msgs/s | — |
+
+See [the full benchmark suite](docs/benchmarks.md) for reproduction commands and hardware specifications.
+
+---
+
+## Documentation
+
+- [User Manual Index](docs/manual.md)
+  - [Agent Runtime, LLM Services & MCP](docs/manual/runtime-and-mcp.md)
+  - [OS Sandbox, Vector Indexing, Tokenizer & CLI](docs/manual/sandbox-and-indexing.md)
+- [Architecture](docs/architecture.md) — Runtime topology, mailbox supervision, sandbox guarantees, and AOT serialization
+- [Benchmarks](docs/benchmarks.md) — Workstation specs and empirical Release metrics
+- [Changelog](CHANGELOG.md) — Version history (`v1.5.4`)
+
+---
+
+## License & Credits
+
+Licensed under the [MIT License](LICENSE).
+
+Developed by Ian Cowley, Antigravity (Google DeepMind) and Claude.
