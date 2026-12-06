@@ -12,8 +12,8 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageId>Glacier.Agent</PackageId>
-    <Version>1.6.0</Version>
-    <PackageReleaseNotes>v1.6.0: Added QwenToolCallXmlParser, StreamingToolCallContentFilter (streaming &lt;tool_call&gt; XML suppression &amp; structured emission), balanced JSON extraction, RFC 8259 surrogate-pair sanitization, and aligned Clavier 1.2.2 / MemEx 1.3.0.</PackageReleaseNotes>
+    <Version>1.7.0</Version>
+    <PackageReleaseNotes>v1.7.0: Added NativeAOT-compatible ConsultArchitectTool (circuit breaker, escalation predicates, structured JSON verdict) with AgentSerializationContext source-generation support.</PackageReleaseNotes>
     <Authors>Ian Cowley</Authors>
     <Company>Glacier High-Performance Ecosystem</Company>
     <Description>Pure C# .NET 10 Autonomous Agent Runtime, compressed SIMD Radix Trie Tokenizer, Native AOT Branchless CLI, trained IVF-PQ / thread-safe HNSW Vector Index, and source-generated MCP Event Bus.</Description>

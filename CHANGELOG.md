@@ -2,6 +2,10 @@
 
 All notable changes to `Glacier.Agent` are documented here.
 
+## v1.7.0
+
+- **Architect Consultation Tool (`ConsultArchitectTool`):** Added `ConsultArchitectTool`, `ConsultArchitectOptions`, `ConsultArchitectArgs`, and `ConsultArchitectResult` for structured escalation to a LAN/remote architect model with timeout bounds, failure-threshold circuit breaking, and configurable escalation predicates, wired into Native AOT `AgentSerializationContext`.
+
 ## v1.6.0
 
 - Added `QwenToolCallXmlParser`, `StreamingToolCallContentFilter` (streaming `<tool_call>` XML suppression and structured emission), Qwen4 XML directive parsing, balanced JSON extraction, and RFC 8259 surrogate-pair / lone-surrogate sanitization across `OpenAiService` and `AgentExecutionEngine`.

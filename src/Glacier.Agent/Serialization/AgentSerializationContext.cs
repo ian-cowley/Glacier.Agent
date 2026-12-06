@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using Glacier.Agent.Llm;
 using Glacier.Agent.Sandbox;
+using Glacier.Agent.Tools;
 
 namespace Glacier.Agent.Serialization;
 
@@ -37,6 +38,8 @@ namespace Glacier.Agent.Serialization;
 [JsonSerializable(typeof(ToolErrorPayload))]
 [JsonSerializable(typeof(VerificationFeedbackPayload))]
 [JsonSerializable(typeof(SelfVerificationToolArgs))]
+[JsonSerializable(typeof(ConsultArchitectArgs))]
+[JsonSerializable(typeof(ConsultArchitectResult))]
 [JsonSerializable(typeof(SandboxOptions))]
 [JsonSerializable(typeof(SandboxExecutionResult))]
 [JsonSerializable(typeof(List<string>))]
