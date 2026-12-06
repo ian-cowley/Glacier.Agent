@@ -938,7 +938,23 @@ public sealed class AgentExecutionEngine : IAgentRuntime
             return new AgentStepDecision(string.Empty, IsCompleted: true);
         }
 
-        string trimmed = rawInput.Trim();
+        string trimmed = Glacier.Agent.Llm.QwenToolCallXmlParser.StripThinkPrefix(rawInput).Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return new AgentStepDecision(string.Empty, IsCompleted: true);
+        }
+
+        // 0. Support Qwen4 native XML <tool_call><function=NAME><parameter=K>V</parameter></function></tool_call>
+        //    and Qwen3 <tool_call>{"name":...,"arguments":...}</tool_call>
+        if (trimmed.Contains("<tool_call>", StringComparison.Ordinal))
+        {
+            var (_, xmlCalls) = Glacier.Agent.Llm.QwenToolCallXmlParser.ExtractToolCalls(trimmed);
+            if (xmlCalls.Count > 0)
+            {
+                var first = xmlCalls[0];
+                return new AgentStepDecision("Invoking tool " + first.Name, false, first.Name, first.Args?.ToJsonString() ?? "{}");
+            }
+        }
 
         // 1. Support <|tool_call|>{...} tags
         const string toolTag = "<|tool_call|>";

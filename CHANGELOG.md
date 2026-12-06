@@ -2,6 +2,11 @@
 
 All notable changes to `Glacier.Agent` are documented here.
 
+## v1.6.0
+
+- Added `QwenToolCallXmlParser`, `StreamingToolCallContentFilter` (streaming `<tool_call>` XML suppression and structured emission), Qwen4 XML directive parsing, balanced JSON extraction, and RFC 8259 surrogate-pair / lone-surrogate sanitization across `OpenAiService` and `AgentExecutionEngine`.
+- Aligned `Glacier.Clavier` (`1.2.2`) and `Glacier.MemEx` (`1.3.0`) package dependencies.
+
 ## v1.5.4 / v1.5.3
 
 - Enforced fail-closed Linux namespace isolation policy in `OsProcessSandbox` / `LinuxSandboxBackend`.

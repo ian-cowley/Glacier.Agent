@@ -355,8 +355,8 @@ public class OpenAiService : ILlmService, IDisposable
 
         try
         {
-            var doc = JsonNode.Parse(responseJson);
-            return MapFromOpenAiResponse(doc);
+            var doc = JsonNode.Parse(QwenToolCallXmlParser.SanitizeLoneSurrogates(responseJson));
+            return MapFromOpenAiResponse(doc, parseXmlToolCalls: request.Tools.Count > 0);
         }
         catch (JsonException)
         {
@@ -386,6 +386,7 @@ public class OpenAiService : ILlmService, IDisposable
         using var reader = new StreamReader(stream, Encoding.UTF8);
 
         var toolCallAccumulators = new SortedDictionary<int, ToolCallAccumulator>();
+        var xmlFilter = request.Tools.Count > 0 ? new StreamingToolCallContentFilter() : null;
         LlmUsage? finalUsage = null;
         bool hadStreamParseError = false;
 
@@ -411,7 +412,7 @@ public class OpenAiService : ILlmService, IDisposable
             JsonNode? doc = null;
             try
             {
-                doc = JsonNode.Parse(data);
+                doc = JsonNode.Parse(QwenToolCallXmlParser.SanitizeLoneSurrogates(data));
             }
             catch (JsonException)
             {
@@ -450,7 +451,18 @@ public class OpenAiService : ILlmService, IDisposable
             string? contentDelta = TryReadString(delta["content"]);
             if (!string.IsNullOrEmpty(contentDelta))
             {
-                yield return new LlmResponse { Content = contentDelta };
+                if (xmlFilter is not null)
+                {
+                    string? filtered = xmlFilter.ProcessChunk(contentDelta);
+                    if (!string.IsNullOrEmpty(filtered))
+                    {
+                        yield return new LlmResponse { Content = filtered };
+                    }
+                }
+                else
+                {
+                    yield return new LlmResponse { Content = contentDelta };
+                }
             }
 
             if (delta["tool_calls"] is JsonArray toolCallDeltas)
@@ -495,14 +507,23 @@ public class OpenAiService : ILlmService, IDisposable
             }
         }
 
+        if (!hadStreamParseError && xmlFilter is not null)
+        {
+            string? tailProse = xmlFilter.FlushRemainingProse();
+            if (!string.IsNullOrEmpty(tailProse))
+            {
+                yield return new LlmResponse { Content = tailProse };
+            }
+        }
+
         if (finalUsage is not null && finalUsage.TotalTokens > 0)
         {
             Telemetry.TokenCounter.Add(finalUsage.TotalTokens);
         }
 
-        if (!hadStreamParseError && toolCallAccumulators.Count > 0)
+        if (!hadStreamParseError && (toolCallAccumulators.Count > 0 || (xmlFilter?.ToolCalls.Count ?? 0) > 0))
         {
-            var assembledCalls = new List<LlmFunctionCall>(toolCallAccumulators.Count);
+            var assembledCalls = new List<LlmFunctionCall>(toolCallAccumulators.Count + (xmlFilter?.ToolCalls.Count ?? 0));
             foreach (var (_, acc) in toolCallAccumulators)
             {
                 var name = acc.NameBuilder.ToString();
@@ -515,6 +536,19 @@ public class OpenAiService : ILlmService, IDisposable
                     Name = name,
                     Args = parsedArgs
                 });
+            }
+
+            if (xmlFilter is not null && toolCallAccumulators.Count == 0)
+            {
+                foreach (var xmlCall in xmlFilter.ToolCalls)
+                {
+                    assembledCalls.Add(new LlmFunctionCall
+                    {
+                        Id = xmlCall.Id,
+                        Name = xmlCall.Name,
+                        Args = xmlCall.Args
+                    });
+                }
             }
 
             yield return new LlmResponse
@@ -713,7 +747,7 @@ public class OpenAiService : ILlmService, IDisposable
         return calls;
     }
 
-    private static LlmResponse MapFromOpenAiResponse(JsonNode? doc)
+    private static LlmResponse MapFromOpenAiResponse(JsonNode? doc, bool parseXmlToolCalls = false)
     {
         if (doc is not JsonObject rootObj)
         {
@@ -729,11 +763,10 @@ public class OpenAiService : ILlmService, IDisposable
             content = null;
         var toolCalls = message?["tool_calls"] as JsonArray;
 
-        var response = new LlmResponse { Content = content };
-
-        if (toolCalls != null)
+        List<LlmFunctionCall>? extractedCalls = null;
+        if (toolCalls != null && toolCalls.Count > 0)
         {
-            response.FunctionCalls = new List<LlmFunctionCall>(toolCalls.Count);
+            extractedCalls = new List<LlmFunctionCall>(toolCalls.Count);
             foreach (var callNode in toolCalls)
             {
                 if (callNode is not JsonObject call)
@@ -743,7 +776,7 @@ public class OpenAiService : ILlmService, IDisposable
                 var name = TryReadString(fnObj?["name"]) ?? string.Empty;
                 var rawArgs = TryReadString(fnObj?["arguments"]) ?? fnObj?["arguments"]?.ToJsonString() ?? "{}";
 
-                response.FunctionCalls.Add(new LlmFunctionCall
+                extractedCalls.Add(new LlmFunctionCall
                 {
                     Id = string.IsNullOrEmpty(id) ? null : id,
                     Name = name,
@@ -751,6 +784,30 @@ public class OpenAiService : ILlmService, IDisposable
                 });
             }
         }
+        else if (parseXmlToolCalls && !string.IsNullOrEmpty(content) && content.Contains("<tool_call>", StringComparison.Ordinal))
+        {
+            var (clean, xmlCalls) = QwenToolCallXmlParser.ExtractToolCalls(content);
+            if (xmlCalls.Count > 0)
+            {
+                content = string.IsNullOrEmpty(clean) ? null : clean;
+                extractedCalls = new List<LlmFunctionCall>(xmlCalls.Count);
+                foreach (var c in xmlCalls)
+                {
+                    extractedCalls.Add(new LlmFunctionCall
+                    {
+                        Id = c.Id,
+                        Name = c.Name,
+                        Args = c.Args
+                    });
+                }
+            }
+        }
+
+        var response = new LlmResponse
+        {
+            Content = content,
+            FunctionCalls = extractedCalls
+        };
 
         if (rootObj["usage"] is JsonObject usageObj)
         {
@@ -831,30 +888,7 @@ public class OpenAiService : ILlmService, IDisposable
     }
 
     private static JsonNode? TryExtractJson(string input)
-    {
-        if (string.IsNullOrWhiteSpace(input))
-        {
-            return null;
-        }
-
-        try
-        {
-            int start = input.IndexOf('{');
-            int end = input.LastIndexOf('}');
-
-            if (start != -1 && end != -1 && end >= start)
-            {
-                string json = input.Substring(start, end - start + 1);
-                return JsonNode.Parse(json);
-            }
-
-            return JsonNode.Parse(input);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
+        => QwenToolCallXmlParser.TryParseJsonBalanced(input);
 
     private sealed class ToolCallAccumulator
     {
