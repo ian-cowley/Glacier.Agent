@@ -35,8 +35,22 @@ dotnet run --project benchmarks/Glacier.Agent.Benchmarks/Glacier.Agent.Benchmark
 
 | Subsystem | Benchmark Case | Scope | Measured Result |
 | :--- | :--- | :--- | :--- |
-| Tokenizer | `SimdRadixTrieTokenizer.Encode` | `1,000,000` iters (`209` tokens/iter = `209,000,000` tokens) | `862 ms` total (`242,397,448 tokens/sec`) |
-| CLI Dispatch | `CliApp.Run` cold / warm | `serve --model gpt-4 -p 8080 -v config.json` (`200,000` warm iters) | `2.348 ms` cold / `985,659 dispatches/sec` warm |
-| Vector Search | `HnswVectorIndex.Search` | `5,000` 128-dim vectors, `topK=10`, `10,000` queries | `63,625 queries/sec` (`15.7 us/query`) |
-| Vector Search | `IvfPqVectorIndex.Search` | `5,000` 128-dim vectors (`8` subvectors, `16` clusters), `10,000` queries | `17,681 queries/sec` (`56.6 us/query`) |
-| Actor Bus | `AgentActor.TrySend` | `500,000` queued `AgentMessage` sends | `7,522,496 msgs/sec` |
+| Tokenizer | `SimdRadixTrieTokenizer.Encode` | `1,000,000` iters (`209` tokens/iter = `209,000,000` tokens) | `756 ms` total (`276,185,271 tokens/sec`) |
+| CLI Dispatch | `CliApp.Run` cold / warm | `serve --model gpt-4 -p 8080 -v config.json` (`200,000` warm iters) | `2.369 ms` cold / `1,037,239 dispatches/sec` warm |
+| Vector Search | `HnswVectorIndex.Search` | `5,000` 128-dim vectors, `topK=10`, `10,000` queries | `60,210 queries/sec` (`16.6 us/query`) |
+| Vector Search | `IvfPqVectorIndex.Search` | `5,000` 128-dim vectors (`8` subvectors, `16` clusters), `10,000` queries | `19,948 queries/sec` (`50.1 us/query`) |
+| Actor Bus | `AgentActor.TrySend` | `500,000` queued `AgentMessage` sends | `15,310,606 msgs/sec` |
+
+---
+
+## Tool-Call Parsing, Streaming Filter & Architect Escalation (Release)
+
+Measured in `Release` (`net10.0`, `100,000` iterations after `2,000`-iteration warmup, `GC.GetAllocatedBytesForCurrentThread()`):
+
+| Component | Workload | Latency | Throughput | Allocations |
+| :--- | :--- | ---: | ---: | ---: |
+| `QwenToolCallXmlParser.ExtractToolCalls` | 2-call message (Qwen4 XML + Qwen3 JSON fallback) | `3.194 us/op` | `313,056 ops/s` | `3,904 B/op` |
+| `QwenToolCallXmlParser.SanitizeLoneSurrogates` | Mixed valid surrogate pair + lone surrogates | `0.386 us/op` | `2,591,513 ops/s` | `344 B/op` |
+| `StreamingToolCallContentFilter` | `10` split token chunks/msg (`<tool_call>` held/suppressed) | `203.4 ns/chunk` (`2.034 us/msg`) | `4,917,001 chunks/s` | `3,728 B/msg` |
+| `ConsultArchitectTool` (`skipped`) | Escalation predicate reject fast-path (`RequireEscalationTrigger=true`) | `0.742 us/call` | `1,347,894 calls/s` | `288 B/call` |
+| `ConsultArchitectTool` (`circuit_open`) | Open circuit-breaker fast-path (no remote dispatch) | `0.763 us/call` | `1,310,281 calls/s` | `304 B/call` |

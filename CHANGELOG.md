@@ -2,6 +2,10 @@
 
 All notable changes to `Glacier.Agent` are documented here.
 
+## v1.7.1
+
+- Aligned `Glacier.MemEx` `1.3.1` (pulling `Glacier.Inference` `1.12.0` and `Glacier.Rag` `1.4.6`).
+
 ## v1.7.0
 
 - **Architect Consultation Tool (`ConsultArchitectTool`):** Added `ConsultArchitectTool`, `ConsultArchitectOptions`, `ConsultArchitectArgs`, and `ConsultArchitectResult` for structured escalation to a LAN/remote architect model with timeout bounds, failure-threshold circuit breaking, and configurable escalation predicates, wired into Native AOT `AgentSerializationContext`.

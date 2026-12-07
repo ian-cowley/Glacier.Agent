@@ -93,11 +93,14 @@ Measured in `Release` on Windows 11 with an AMD Ryzen AI 9 HX 370 (Zen 5, AVX-51
 
 | Component | Workload | Throughput | Mean Latency |
 | :--- | :--- | ---: | ---: |
-| `SimdRadixTrieTokenizer.Encode` | 1,000,000 iterations (209 tokens/iter) | 242,397,448 tokens/s | 862 ms total |
-| `CliApp.Run` | Cold / warm dispatch (`200,000` iters) | 985,659 dispatches/s | 2.348 ms cold |
-| `HnswVectorIndex.Search` | `5,000` 128-dim vectors, `topK=10` | 63,625 queries/s | 15.7 us/query |
-| `IvfPqVectorIndex.Search` | `5,000` 128-dim vectors, `topK=10` | 17,681 queries/s | 56.6 us/query |
-| `AgentActor.TrySend` | `500,000` mailbox messages | 7,522,496 msgs/s | — |
+| `SimdRadixTrieTokenizer.Encode` | 1,000,000 iterations (209 tokens/iter) | 276,185,271 tokens/s | 756 ms total |
+| `CliApp.Run` | Cold / warm dispatch (`200,000` iters) | 1,037,239 dispatches/s | 2.369 ms cold |
+| `HnswVectorIndex.Search` | `5,000` 128-dim vectors, `topK=10` | 60,210 queries/s | 16.6 us/query |
+| `IvfPqVectorIndex.Search` | `5,000` 128-dim vectors, `topK=10` | 19,948 queries/s | 50.1 us/query |
+| `AgentActor.TrySend` | `500,000` mailbox messages | 15,310,606 msgs/s | — |
+| `QwenToolCallXmlParser.ExtractToolCalls` | 2-call XML + JSON payload | 313,056 ops/s | 3.194 us/op |
+| `StreamingToolCallContentFilter` | 10 split chunks/message | 4,917,001 chunks/s | 203.4 ns/chunk |
+| `ConsultArchitectTool` fast paths | Escalation skip / circuit open | 1.35M / 1.31M calls/s | 0.742 / 0.763 us |
 
 See [the full benchmark suite](docs/benchmarks.md) for reproduction commands and hardware specifications.
 
@@ -110,7 +113,7 @@ See [the full benchmark suite](docs/benchmarks.md) for reproduction commands and
   - [OS Sandbox, Vector Indexing, Tokenizer & CLI](docs/manual/sandbox-and-indexing.md)
 - [Architecture](docs/architecture.md) — Runtime topology, mailbox supervision, sandbox guarantees, and AOT serialization
 - [Benchmarks](docs/benchmarks.md) — Workstation specs and empirical Release metrics
-- [Changelog](CHANGELOG.md) — Version history (`v1.5.4`)
+- [Changelog](CHANGELOG.md) — Version history (`v1.7.1`)
 
 ---
 

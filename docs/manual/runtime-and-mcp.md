@@ -31,9 +31,11 @@ Tool invocation supports both structured JSON (`{"tool":"...","arguments":{...}}
 
 ---
 
-## 3. LLM Services & Sessions
+## 3. LLM Services, Tool-Call Parsing & Sessions
 
 - **`OpenAiService` & `GeminiService`:** Implement `ILlmService` (`GenerateContentAsync`, `StreamGenerateContentAsync`) over `LlmRequest`, `LlmContent`, `LlmPart`, `LlmFunctionCall`, and `LlmFunctionResponse`.
+  - `OpenAiService` integrates internal `QwenToolCallXmlParser` and `StreamingToolCallContentFilter` to strip leading `</think>` prefixes, buffer partial `<tool_call>` prefixes across streamed chunks, extract Qwen4 `<function=...><parameter=...>...</parameter></function>` XML calls or Qwen3 JSON fallback calls, and replace unpaired UTF-16 `\uD800..\uDFFF` escapes with `\ufffd` while keeping valid surrogate pairs intact.
+- **`ConsultArchitectTool` (`Glacier.Agent.Tools`):** Implements `ITool` and `IAgentTool` for bounded escalation to a remote architect `ILlmService`. Configure via `ConsultArchitectOptions` (`Model`, `StaticSystemPrefix`, `Timeout`, `CircuitBreakerFailureThreshold`, `CircuitBreakerCooldown`, `RequireEscalationTrigger`, `EscalationPredicate`, `MinConsecutiveFailuresForDebuggingEscalation`). Returns Native AOT-serialized `ConsultArchitectResult` (`Status` in `"ok"`, `"skipped"`, `"circuit_open"`, `"timeout"`, `"error"`).
 - **`LlmServiceChatModel`:** Adapts `ILlmService` into `IAgentChatModel` for `AgentExecutionEngine`.
 - **`FileSessionProvider` & `MemorySessionProvider`:** Implement `ISessionProvider` (`GetHistoryAsync`, `SaveMessageAsync`). `FileSessionProvider` persists JSON transcripts atomically using `SemaphoreSlim` locking and source-generated `AdkJsonContext`.
 - **`AgentTelemetry`:** Emits OpenTelemetry activities and token-usage counters.
