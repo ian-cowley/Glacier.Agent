@@ -2,6 +2,10 @@
 
 All notable changes to `Glacier.Agent` are documented here.
 
+## v1.8.0 (2026-12-09)
+
+- **Entropy-Pruned Tool Output Compaction (`ToolOutputCompactor`, `AgentExecutionEngine`):** Added opt-in `ToolOutputCompactionOptions` and `ToolOutputCompactor` backed by `Glacier.Bundle 1.2.0` (`CompactionStrategy.EntropyPrune` + `AdaptiveMarkovSurprisalScorer`) wired into `AgentExecutionEngine.ExecuteLoopAsync` so oversized tool outputs retain error lines and unique identifiers while pruning repetitive log noise.
+
 ## v1.7.1
 
 - Aligned `Glacier.MemEx` `1.3.1` (pulling `Glacier.Inference` `1.12.0` and `Glacier.Rag` `1.4.6`).

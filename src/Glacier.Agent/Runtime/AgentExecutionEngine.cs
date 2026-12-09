@@ -40,6 +40,7 @@ public sealed class AgentExecutionEngine : IAgentRuntime
     private readonly ConcurrentDictionary<string, int> _activeSessionLoops = new(StringComparer.Ordinal);
     private readonly AsyncLocal<VerificationCircuitBreaker?> _currentLoopBreaker = new();
     private VerificationOptions _verificationOptions = new();
+    private ToolOutputCompactionOptions _toolOutputCompactionOptions = new();
     private MemExEngine? _memory;
     private int _recallBudgetTokens = 512;
     private ClavierSession? _clavierSession;
@@ -50,6 +51,7 @@ public sealed class AgentExecutionEngine : IAgentRuntime
     public MemExEngine? EpisodicMemory => _memory;
     public ClavierSession? ConformalRouter => _clavierSession;
     public VerificationOptions VerificationOptions => _verificationOptions;
+    public ToolOutputCompactionOptions ToolOutputCompactionOptions => _toolOutputCompactionOptions;
 
     public event Action<AgentEvent>? EventPublished;
 
@@ -83,6 +85,11 @@ public sealed class AgentExecutionEngine : IAgentRuntime
     public void ConfigureVerification(VerificationOptions options)
     {
         _verificationOptions = options ?? throw new ArgumentNullException(nameof(options));
+    }
+
+    public void ConfigureToolOutputCompaction(ToolOutputCompactionOptions options)
+    {
+        _toolOutputCompactionOptions = options ?? throw new ArgumentNullException(nameof(options));
     }
 
     public void AttachVerificationHook(IVerificationHook hook)
@@ -265,11 +272,25 @@ public sealed class AgentExecutionEngine : IAgentRuntime
                     return lastResponse;
                 }
 
+                string toolOutputForPrompt = ToolOutputCompactor.Compact(
+                    lastResponse.Output,
+                    _toolOutputCompactionOptions,
+                    out bool toolOutputCompacted,
+                    out int origToolTokens,
+                    out int compactedToolTokens);
+
+                if (toolOutputCompacted)
+                {
+                    PublishEvent(
+                        "ToolOutputCompacted",
+                        $"Tool={lastResponse.ToolCallName ?? string.Empty} Strategy={_toolOutputCompactionOptions.Strategy} Tokens={origToolTokens}->{compactedToolTokens}");
+                }
+
                 promptBuilder.Append('\n')
                     .Append("<|tool_result|>{\"tool\":")
                     .Append(JsonEncodeString(lastResponse.ToolCallName ?? string.Empty))
                     .Append(",\"output\":")
-                    .Append(JsonEncodeString(lastResponse.Output))
+                    .Append(JsonEncodeString(toolOutputForPrompt))
                     .Append('}');
 
                 if ((lastResponse.VerificationStatus == VerificationStatus.Failed || lastResponse.VerificationStatus == VerificationStatus.CircuitBreakerTripped)

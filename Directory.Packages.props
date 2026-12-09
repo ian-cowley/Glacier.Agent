@@ -10,6 +10,7 @@
 
   <ItemGroup Condition="'$(_RootPackagesPropsLoaded)' != 'true'">
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
+    <PackageVersion Include="Glacier.Bundle" Version="1.2.0" />
     <PackageVersion Include="Glacier.Clavier" Version="1.2.2" />
     <PackageVersion Include="Glacier.MemEx" Version="1.5.2" />
     <PackageVersion Include="Microsoft.Extensions.Configuration" Version="10.0.5" />
