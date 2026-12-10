@@ -237,6 +237,9 @@ public sealed record StrixTeamToolTaskInput
     [JsonPropertyName("member")]
     public string? Member { get; set; }
 
+    [JsonPropertyName("prefer_member")]
+    public string? PreferMember { get; set; }
+
     [JsonPropertyName("max_tokens")]
     public int? MaxTokens { get; set; }
 
@@ -263,6 +266,7 @@ public sealed record StrixTeamToolTaskInput
         {
             Id = taskId,
             Member = targetMember,
+            PreferMember = string.IsNullOrWhiteSpace(PreferMember) ? null : PreferMember.Trim(),
             MaxTokens = MaxTokens ?? defaultMaxTokens,
             Temperature = Temperature ?? defaultTemperature,
             Messages = messages
@@ -284,6 +288,9 @@ public sealed record StrixTeamDispatchTask
 
     [JsonPropertyName("member")]
     public string Member { get => _member; set => _member = string.IsNullOrWhiteSpace(value) ? "auto" : value; }
+
+    [JsonPropertyName("prefer_member")]
+    public string? PreferMember { get; set; }
 
     [JsonPropertyName("max_tokens")]
     public int? MaxTokens { get; set; }
@@ -326,6 +333,9 @@ public sealed record StrixTeamDispatchRequest
     [JsonPropertyName("hedge_ms")]
     public int? HedgeMs { get; set; }
 
+    [JsonPropertyName("stream")]
+    public bool? Stream { get; set; }
+
     public static StrixTeamDispatchRequest FromTaskInputs(
         IReadOnlyList<StrixTeamToolTaskInput> tasks,
         bool synthesize = true,
@@ -334,7 +344,8 @@ public sealed record StrixTeamDispatchRequest
         string? neuralese = null,
         int? hedgeMs = null,
         int? defaultMaxTokens = null,
-        float? defaultTemperature = null)
+        float? defaultTemperature = null,
+        bool? stream = null)
     {
         ArgumentNullException.ThrowIfNull(tasks);
 
@@ -356,7 +367,8 @@ public sealed record StrixTeamDispatchRequest
             Synthesizer = string.IsNullOrWhiteSpace(synthesizer) ? null : synthesizer.Trim(),
             SynthesisPrompt = string.IsNullOrWhiteSpace(synthesisPrompt) ? null : synthesisPrompt.Trim(),
             Neuralese = string.IsNullOrWhiteSpace(neuralese) ? null : neuralese.Trim(),
-            HedgeMs = hedgeMs
+            HedgeMs = hedgeMs,
+            Stream = stream
         };
     }
 }
@@ -592,3 +604,81 @@ public sealed record StrixTeamDispatchResponse
             ? Synthesis.Content
             : (_tasks.Count == 1 && _tasks[0].Ok ? _tasks[0].Content : null);
 }
+
+/// <summary>
+/// Event type emitted during SSE streaming <c>POST /v1/team/dispatch</c>.
+/// </summary>
+public enum StrixTeamStreamEventKind
+{
+    DispatchStart,
+    WorkerDone,
+    SynthesisStart,
+    Complete,
+    Error
+}
+
+public sealed record StrixTeamStreamStartTask
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("member")]
+    public string Member { get; set; } = string.Empty;
+}
+
+public sealed record StrixTeamStreamStartPayload
+{
+    [JsonPropertyName("team")]
+    public string? Team { get; set; }
+
+    [JsonPropertyName("task_count")]
+    public int TaskCount { get; set; }
+
+    [JsonPropertyName("tasks")]
+    public IReadOnlyList<StrixTeamStreamStartTask> Tasks { get; set; } = [];
+}
+
+public sealed record StrixTeamStreamWorkerDonePayload
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("member")]
+    public string Member { get; set; } = string.Empty;
+
+    [JsonPropertyName("ok")]
+    public bool Ok { get; set; }
+
+    [JsonPropertyName("hedged")]
+    public bool Hedged { get; set; }
+
+    [JsonPropertyName("latency_ms")]
+    public double LatencyMs { get; set; }
+
+    [JsonPropertyName("content")]
+    public string Content { get; set; } = string.Empty;
+
+    [JsonPropertyName("error")]
+    public string Error { get; set; } = string.Empty;
+}
+
+public sealed record StrixTeamStreamSynthesisStartPayload
+{
+    [JsonPropertyName("member")]
+    public string Member { get; set; } = string.Empty;
+}
+
+public sealed record StrixTeamStreamEvent(
+    StrixTeamStreamEventKind Kind,
+    string EventName,
+    string? TaskId = null,
+    string? Member = null,
+    bool Ok = true,
+    bool Hedged = false,
+    double LatencyMs = 0.0,
+    string? Content = null,
+    string? Error = null,
+    int TaskCount = 0,
+    IReadOnlyList<StrixTeamStreamStartTask>? Tasks = null,
+    StrixTeamDispatchResponse? FinalResponse = null,
+    string? RawJson = null);
