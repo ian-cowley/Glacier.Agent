@@ -3,11 +3,12 @@
 # Glacier.Agent
 
 [![NuGet CI](https://github.com/ian-cowley/Glacier.Agent/actions/workflows/publish-nuget.yml/badge.svg)](https://github.com/ian-cowley/Glacier.Agent/actions/workflows/publish-nuget.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-![.NET 10](https://img.shields.io/badge/.NET-10.0-purple.svg)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0891b2.svg)](LICENSE)
+![.NET 10+](https://img.shields.io/badge/.NET-10%2B-512bd4.svg)
 ![NativeAOT](https://img.shields.io/badge/NativeAOT-Compatible-brightgreen.svg)
+[![Website](https://img.shields.io/badge/Website-glaciersoftware.dev-06b6d4.svg)](https://glaciersoftware.dev/)
 
-`Glacier.Agent` is a pure C# autonomous agent runtime library for .NET 10 with full Native AOT and trimmer compatibility. It pairs an LLM tool-execution loop and multi-agent actor swarm with an OS-isolated process sandbox, compressed SIMD radix-trie tokenizer, in-process HNSW and IVF-PQ vector indexing, source-generated MCP client/server transport, and disk session storage.
+`Glacier.Agent` is a pure C# autonomous agent runtime library for .NET 10+ with full Native AOT and trimmer compatibility. It pairs an LLM tool-execution loop and multi-agent actor swarm with an OS-isolated process sandbox, compressed SIMD radix-trie tokenizer, in-process HNSW and IVF-PQ vector indexing, source-generated MCP client/server transport, and disk session storage.
 
 ---
 
