@@ -12,6 +12,15 @@ public interface ILlmService
     IAsyncEnumerable<LlmResponse> StreamGenerateContentAsync(LlmRequest request);
 }
 
+public class LlmRequestOptions
+{
+    /// <summary>
+    /// Optional sticky agent or session identifier sent via the <c>X-Agent-Id</c> HTTP header
+    /// so team routers such as Glacier.Strix pin requests to a warm GPU KV prefix cache.
+    /// </summary>
+    public string? AgentId { get; set; }
+}
+
 public class LlmRequest
 {
     public string Model { get; set; } = string.Empty;
@@ -21,6 +30,8 @@ public class LlmRequest
     public float? Temperature { get; set; }
     public int? MaxTokens { get; set; }
     public float? ReasoningEffort { get; set; }
+    public string? AgentId { get; set; }
+    public LlmRequestOptions? Options { get; set; }
 }
 
 public class LlmContent
@@ -88,4 +99,9 @@ public class LlmResponse
     public string? Content { get; set; }
     public List<LlmFunctionCall>? FunctionCalls { get; set; }
     public LlmUsage? Usage { get; set; }
+
+    /// <summary>
+    /// Optional Strix team member identifier captured from the <c>X-Strix-Member</c> response header.
+    /// </summary>
+    public string? StrixMember { get; set; }
 }

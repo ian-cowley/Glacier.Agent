@@ -49,16 +49,29 @@ public class OpenAiService : ILlmService, IDisposable
     private readonly string _chatCompletionsUrl;
     private readonly string? _apiKey;
     private readonly TextWriter? _debugWriter;
+    private string? _lastStrixMember;
     private int _disposed;
 
     public string BaseUrl => _baseUrl;
+
+    /// <summary>
+    /// Optional default sticky agent/session identifier sent via the <c>X-Agent-Id</c> HTTP header
+    /// on chat completion requests unless overridden by <see cref="LlmRequest.AgentId"/> or <see cref="LlmRequest.Options"/>.
+    /// </summary>
+    public string? AgentId { get; set; }
+
+    /// <summary>
+    /// Last team member identifier reported by the server via the <c>X-Strix-Member</c> response header.
+    /// </summary>
+    public string? LastStrixMember => Volatile.Read(ref _lastStrixMember);
 
     public OpenAiService(
         string baseUrl = "https://api.openai.com/v1",
         string? apiKey = null,
         TimeSpan? timeout = null,
         TextWriter? debugWriter = null,
-        HttpClient? httpClient = null)
+        HttpClient? httpClient = null,
+        string? agentId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(baseUrl);
 
@@ -80,6 +93,7 @@ public class OpenAiService : ILlmService, IDisposable
 
         _apiKey = apiKey;
         _debugWriter = debugWriter;
+        AgentId = string.IsNullOrWhiteSpace(agentId) ? null : agentId.Trim();
         _ownsHttpClient = httpClient == null;
         _httpClient = httpClient ?? new HttpClient
         {
@@ -346,8 +360,9 @@ public class OpenAiService : ILlmService, IDisposable
         var payload = MapToOpenAiRequest(request, stream: false);
         var json = payload.ToJsonString();
 
-        using var requestMessage = CreateHttpRequest(_chatCompletionsUrl, json);
+        using var requestMessage = CreateHttpRequest(_chatCompletionsUrl, json, ResolveAgentId(request));
         using var response = await _httpClient.SendAsync(requestMessage, cancellationToken).ConfigureAwait(false);
+        string? strixMember = CaptureStrixMemberHeader(response);
         response.EnsureSuccessStatusCode();
 
         var responseJson = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -356,11 +371,15 @@ public class OpenAiService : ILlmService, IDisposable
         try
         {
             var doc = JsonNode.Parse(QwenToolCallXmlParser.SanitizeLoneSurrogates(responseJson));
-            return MapFromOpenAiResponse(doc, parseXmlToolCalls: request.Tools.Count > 0);
+            var mapped = MapFromOpenAiResponse(doc, parseXmlToolCalls: request.Tools.Count > 0);
+            mapped.StrixMember = strixMember;
+            return mapped;
         }
         catch (JsonException)
         {
-            return CreateMalformedJsonErrorResponse("The server returned malformed JSON. Please try again.");
+            var errResp = CreateMalformedJsonErrorResponse("The server returned malformed JSON. Please try again.");
+            errResp.StrixMember = strixMember;
+            return errResp;
         }
     }
 
@@ -378,8 +397,9 @@ public class OpenAiService : ILlmService, IDisposable
         var payload = MapToOpenAiRequest(request, stream: true);
         var json = payload.ToJsonString();
 
-        using var requestMessage = CreateHttpRequest(_chatCompletionsUrl, json);
+        using var requestMessage = CreateHttpRequest(_chatCompletionsUrl, json, ResolveAgentId(request));
         using var response = await _httpClient.SendAsync(requestMessage, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        string? strixMember = CaptureStrixMemberHeader(response);
         response.EnsureSuccessStatusCode();
 
         using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -421,7 +441,9 @@ public class OpenAiService : ILlmService, IDisposable
 
             if (hadStreamParseError)
             {
-                yield return CreateMalformedJsonErrorResponse("The server returned malformed JSON stream. Please try again.");
+                var errResp = CreateMalformedJsonErrorResponse("The server returned malformed JSON stream. Please try again.");
+                errResp.StrixMember = strixMember;
+                yield return errResp;
                 yield break;
             }
 
@@ -456,12 +478,12 @@ public class OpenAiService : ILlmService, IDisposable
                     string? filtered = xmlFilter.ProcessChunk(contentDelta);
                     if (!string.IsNullOrEmpty(filtered))
                     {
-                        yield return new LlmResponse { Content = filtered };
+                        yield return new LlmResponse { Content = filtered, StrixMember = strixMember };
                     }
                 }
                 else
                 {
-                    yield return new LlmResponse { Content = contentDelta };
+                    yield return new LlmResponse { Content = contentDelta, StrixMember = strixMember };
                 }
             }
 
@@ -512,7 +534,7 @@ public class OpenAiService : ILlmService, IDisposable
             string? tailProse = xmlFilter.FlushRemainingProse();
             if (!string.IsNullOrEmpty(tailProse))
             {
-                yield return new LlmResponse { Content = tailProse };
+                yield return new LlmResponse { Content = tailProse, StrixMember = strixMember };
             }
         }
 
@@ -554,16 +576,45 @@ public class OpenAiService : ILlmService, IDisposable
             yield return new LlmResponse
             {
                 FunctionCalls = assembledCalls,
-                Usage = finalUsage
+                Usage = finalUsage,
+                StrixMember = strixMember
             };
         }
         else if (!hadStreamParseError && finalUsage is not null)
         {
-            yield return new LlmResponse { Usage = finalUsage };
+            yield return new LlmResponse { Usage = finalUsage, StrixMember = strixMember };
         }
     }
 
-    private HttpRequestMessage CreateHttpRequest(string url, string json)
+    private string? ResolveAgentId(LlmRequest request)
+    {
+        if (!string.IsNullOrWhiteSpace(request.AgentId))
+            return request.AgentId.Trim();
+        if (!string.IsNullOrWhiteSpace(request.Options?.AgentId))
+            return request.Options.AgentId.Trim();
+        if (!string.IsNullOrWhiteSpace(AgentId))
+            return AgentId.Trim();
+        return null;
+    }
+
+    private string? CaptureStrixMemberHeader(HttpResponseMessage response)
+    {
+        if (response.Headers.TryGetValues("X-Strix-Member", out var values))
+        {
+            foreach (var v in values)
+            {
+                if (!string.IsNullOrWhiteSpace(v))
+                {
+                    string trimmed = v.Trim();
+                    Volatile.Write(ref _lastStrixMember, trimmed);
+                    return trimmed;
+                }
+            }
+        }
+        return null;
+    }
+
+    private HttpRequestMessage CreateHttpRequest(string url, string json, string? agentId)
     {
         var req = new HttpRequestMessage(HttpMethod.Post, url)
         {
@@ -573,6 +624,11 @@ public class OpenAiService : ILlmService, IDisposable
         if (!string.IsNullOrEmpty(_apiKey))
         {
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
+        }
+
+        if (!string.IsNullOrEmpty(agentId))
+        {
+            req.Headers.TryAddWithoutValidation("X-Agent-Id", agentId);
         }
 
         return req;

@@ -46,6 +46,21 @@ namespace Glacier.Agent.Serialization;
 [JsonSerializable(typeof(OpenAiModelsListResponse))]
 [JsonSerializable(typeof(GeminiGenerateResponse))]
 [JsonSerializable(typeof(List<GeminiGenerateResponse>))]
+[JsonSerializable(typeof(StrixTeamStatus))]
+[JsonSerializable(typeof(StrixTeamMemberStatus))]
+[JsonSerializable(typeof(StrixTeamReloadRequest))]
+[JsonSerializable(typeof(StrixTeamReloadResponse))]
+[JsonSerializable(typeof(StrixTeamMessage))]
+[JsonSerializable(typeof(StrixTeamToolTaskInput))]
+[JsonSerializable(typeof(StrixTeamDispatchTask))]
+[JsonSerializable(typeof(StrixTeamDispatchRequest))]
+[JsonSerializable(typeof(StrixTeamTokenUsage))]
+[JsonSerializable(typeof(StrixTeamDispatchTaskResult))]
+[JsonSerializable(typeof(StrixTeamSynthesisResult))]
+[JsonSerializable(typeof(StrixTeamNeuraleseTaskMetrics))]
+[JsonSerializable(typeof(StrixTeamNeuraleseMetrics))]
+[JsonSerializable(typeof(StrixTeamDispatchResponse))]
+[JsonSerializable(typeof(StrixTeamDispatchToolArgs))]
 public partial class AdkJsonContext : JsonSerializerContext
 {
 }
