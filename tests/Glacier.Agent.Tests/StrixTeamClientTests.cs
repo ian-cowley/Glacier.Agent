@@ -231,13 +231,13 @@ public sealed class StrixTeamClientTests
             });
         });
         using var httpClient = new HttpClient(handler);
-        using var client = new StrixTeamClient(httpClient, "http://192.168.1.200:8085");
+        using var client = new StrixTeamClient(httpClient, "http://127.0.0.1:8085");
 
         StrixTeamReloadResponse okResp = await client.ReloadTeamAsync();
         Assert.True(okResp.Ok);
         Assert.Equal("glacier-strix-swarm", okResp.TeamName);
         Assert.Equal(4, okResp.Members);
-        Assert.Equal("http://192.168.1.200:8085/v1/team/reload", handler.Requests[0].Uri.ToString());
+        Assert.Equal("http://127.0.0.1:8085/v1/team/reload", handler.Requests[0].Uri.ToString());
 
         StrixTeamReloadResponse errResp = await client.ReloadTeamAsync("/missing/team.json");
         Assert.False(errResp.Ok);
@@ -329,7 +329,7 @@ public sealed class StrixTeamClientTests
                 Content = new StringContent(dispatchResponseJson, Encoding.UTF8, "application/json")
             }));
         using var httpClient = new HttpClient(handler);
-        using var client = new StrixTeamClient(httpClient, "http://192.168.1.200:8085");
+        using var client = new StrixTeamClient(httpClient, "http://127.0.0.1:8085");
 
         var req = new StrixTeamDispatchRequest
         {
@@ -466,7 +466,7 @@ public sealed class StrixTeamClientTests
                 Content = new StringContent(okDispatchJson, Encoding.UTF8, "application/json")
             }));
         using var httpClient = new HttpClient(handler);
-        using var client = new StrixTeamClient(httpClient, "http://192.168.1.200:8085");
+        using var client = new StrixTeamClient(httpClient, "http://127.0.0.1:8085");
 
         var events = new List<StrixTeamDispatchEvent>();
         var tool = new StrixTeamDispatchTool(
@@ -657,5 +657,84 @@ public sealed class StrixTeamClientTests
         Assert.False(explicitFailDispatch!.Ok);
         Assert.Empty(explicitFailDispatch.Tasks);
         Assert.Equal("failed", explicitFailDispatch.Error);
+    }
+
+    [Fact]
+    public async Task DispatchStreamAsync_ParsesSseEventsInOrder_AndReturnsCompleteResponse()
+    {
+        string sseBody =
+            "event: dispatch_start\n" +
+            """data: {"team":"glacier-strix-swarm","task_count":2,"tasks":[{"id":"arch","member":"lead"},{"id":"risks","member":"a7-177"}]}""" + "\n\n" +
+            "event: worker_done\n" +
+            """data: {"id":"arch","member":"lead","ok":true,"hedged":false,"latency_ms":120.5,"content":"Arch summary","error":""}""" + "\n\n" +
+            "event: worker_done\n" +
+            """data: {"id":"risks","member":"a7-177","ok":true,"hedged":false,"latency_ms":210.0,"content":"Risk summary","error":""}""" + "\n\n" +
+            "event: synthesis_start\n" +
+            """data: {"member":"lead"}""" + "\n\n" +
+            "event: complete\n" +
+            """data: {"team":"glacier-strix-swarm","synthesize":true,"worker_wall_ms":215.0,"total_wall_ms":340.0,"speedup":1.82,"tasks":[{"id":"arch","member":"lead","ok":true,"latency_ms":120.5,"content":"Arch summary"},{"id":"risks","member":"a7-177","ok":true,"latency_ms":210.0,"content":"Risk summary"}],"synthesis":{"member":"lead","ok":true,"latency_ms":120.0,"content":"Combined output"}}""" + "\n\n" +
+            "data: [DONE]\n\n";
+
+        using var handler = new StubHttpHandler((_, _, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(sseBody, Encoding.UTF8, "text/event-stream")
+            }));
+        using var httpClient = new HttpClient(handler);
+        using var client = new StrixTeamClient(httpClient, "http://127.0.0.1:8085");
+
+        var events = new List<StrixTeamStreamEvent>();
+        var request = StrixTeamDispatchRequest.FromTaskInputs(
+        [
+            new StrixTeamToolTaskInput { Id = "arch", Member = "lead", Prompt = "Design" },
+            new StrixTeamToolTaskInput { Id = "risks", Member = "auto", PreferMember = "a7-177", Prompt = "Risks" }
+        ]);
+
+        StrixTeamDispatchResponse response = await client.DispatchStreamAsync(request, events.Add);
+
+        Assert.True(response.Ok);
+        Assert.Equal("Combined output", response.EffectiveContent);
+        Assert.Equal(5, events.Count);
+        Assert.Equal(StrixTeamStreamEventKind.DispatchStart, events[0].Kind);
+        Assert.Equal(2, events[0].TaskCount);
+        Assert.Equal(StrixTeamStreamEventKind.WorkerDone, events[1].Kind);
+        Assert.Equal("lead", events[1].Member);
+        Assert.Equal(StrixTeamStreamEventKind.WorkerDone, events[2].Kind);
+        Assert.Equal("a7-177", events[2].Member);
+        Assert.Equal(StrixTeamStreamEventKind.SynthesisStart, events[3].Kind);
+        Assert.Equal(StrixTeamStreamEventKind.Complete, events[4].Kind);
+
+        using var sentDoc = JsonDocument.Parse(handler.Requests[0].Body);
+        Assert.True(sentDoc.RootElement.GetProperty("stream").GetBoolean());
+        Assert.Equal("a7-177", sentDoc.RootElement.GetProperty("tasks")[1].GetProperty("prefer_member").GetString());
+    }
+
+    [Fact]
+    public async Task StrixTeamDispatchTool_PrependsSharedContextUniformly_AndStreamsEvents()
+    {
+        const string completeJson = """{"team":"glacier-strix-swarm","synthesize":true,"tasks":[{"id":"t1","member":"lead","ok":true,"content":"ok"}],"synthesis":{"member":"lead","ok":true,"content":"final"}}""";
+        using var handler = new StubHttpHandler((_, _, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(completeJson, Encoding.UTF8, "application/json")
+            }));
+        using var httpClient = new HttpClient(handler);
+        using var client = new StrixTeamClient(httpClient, "http://127.0.0.1:8085");
+
+        var seenEvents = new List<StrixTeamStreamEvent>();
+        var tool = new StrixTeamDispatchTool(client, new StrixTeamDispatchToolOptions
+        {
+            SharedContextProvider = _ => "Workspace: PolarsPlus\nFiles: Glacier.Strix/src/team_router.cpp",
+            OnStreamEvent = seenEvents.Add
+        });
+
+        StrixTeamDispatchResponse resp = await tool.DispatchFromJsonAsync("""{"tasks":[{"id":"t1","prompt":"Inspect router"}]}""");
+        Assert.True(resp.Ok);
+        Assert.Single(handler.Requests);
+        using var doc = JsonDocument.Parse(handler.Requests[0].Body);
+        string sentPrompt = doc.RootElement.GetProperty("tasks")[0].GetProperty("messages")[0].GetProperty("content").GetString()!;
+        Assert.StartsWith("[SHARED WORKSPACE CONTEXT]\nWorkspace: PolarsPlus", sentPrompt);
+        Assert.Contains("[TASK]\nInspect router", sentPrompt);
+        Assert.Contains(seenEvents, static e => e.Kind == StrixTeamStreamEventKind.Complete);
     }
 }

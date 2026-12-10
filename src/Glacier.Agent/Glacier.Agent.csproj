@@ -12,8 +12,8 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageId>Glacier.Agent</PackageId>
-    <Version>1.8.0</Version>
-    <PackageReleaseNotes>v1.8.0: Added opt-in ToolOutputCompactor and ToolOutputCompactionOptions using Glacier.Bundle 1.2.0 CompactionStrategy.EntropyPrune in AgentExecutionEngine for oversized tool outputs, and aligned Glacier.MemEx 1.6.0.</PackageReleaseNotes>
+    <Version>1.9.0</Version>
+    <PackageReleaseNotes>v1.9.0: Added SSE streaming StrixTeamClient.DispatchStreamAsync, soft PreferMember diverse-model routing, uniform SharedContextProvider injection, AOT StrixTeamStreamEvent DTOs, and Glacier.MemEx 1.6.1 alignment.</PackageReleaseNotes>
     <Authors>Ian Cowley</Authors>
     <Company>Glacier High-Performance Ecosystem</Company>
     <Description>Pure C# .NET 10 Autonomous Agent Runtime, compressed SIMD Radix Trie Tokenizer, Native AOT Branchless CLI, trained IVF-PQ / thread-safe HNSW Vector Index, and source-generated MCP Event Bus.</Description>

@@ -61,6 +61,10 @@ namespace Glacier.Agent.Serialization;
 [JsonSerializable(typeof(StrixTeamNeuraleseMetrics))]
 [JsonSerializable(typeof(StrixTeamDispatchResponse))]
 [JsonSerializable(typeof(StrixTeamDispatchToolArgs))]
+[JsonSerializable(typeof(StrixTeamStreamStartTask))]
+[JsonSerializable(typeof(StrixTeamStreamStartPayload))]
+[JsonSerializable(typeof(StrixTeamStreamWorkerDonePayload))]
+[JsonSerializable(typeof(StrixTeamStreamSynthesisStartPayload))]
 public partial class AdkJsonContext : JsonSerializerContext
 {
 }

@@ -49,7 +49,9 @@ public sealed class StrixTeamDispatchToolOptions
     public int? DefaultMaxTokens { get; set; } = 320;
     public float? DefaultTemperature { get; set; } = 0.2f;
     public int MaxTasksPerDispatch { get; set; } = 8;
+    public Func<string, string>? SharedContextProvider { get; set; }
     public Action<StrixTeamDispatchEvent>? OnDispatchActivity { get; set; }
+    public Action<StrixTeamStreamEvent>? OnStreamEvent { get; set; }
 }
 
 /// <summary>
@@ -74,6 +76,9 @@ public sealed class StrixTeamDispatchToolArgs
 
     [JsonPropertyName("hedge_ms")]
     public int? HedgeMs { get; set; }
+
+    [JsonPropertyName("shared_context")]
+    public string? SharedContext { get; set; }
 }
 
 /// <summary>
@@ -87,12 +92,14 @@ public sealed class StrixTeamDispatchTool : ITool, IAgentTool
     private readonly StrixTeamClient _client;
     private readonly StrixTeamDispatchToolOptions _options;
     private readonly Action<StrixTeamDispatchEvent>? _onDispatchActivity;
+    private readonly Action<StrixTeamStreamEvent>? _onStreamEvent;
 
     public string Name { get; }
     public string Description { get; }
     public string ParameterJsonSchema => CachedSchemaJson;
 
     public Action<StrixTeamDispatchEvent>? OnDispatchActivity { get; set; }
+    public Action<StrixTeamStreamEvent>? OnStreamEvent { get; set; }
 
     public StrixTeamDispatchTool(
         StrixTeamClient client,
@@ -103,6 +110,8 @@ public sealed class StrixTeamDispatchTool : ITool, IAgentTool
         _options = options ?? new StrixTeamDispatchToolOptions();
         _onDispatchActivity = onDispatchActivity ?? _options.OnDispatchActivity;
         OnDispatchActivity = _onDispatchActivity;
+        _onStreamEvent = _options.OnStreamEvent;
+        OnStreamEvent = _onStreamEvent;
 
         Name = string.IsNullOrWhiteSpace(_options.ToolName)
             ? StrixTeamDispatchToolOptions.DefaultToolName
@@ -151,6 +160,24 @@ public sealed class StrixTeamDispatchTool : ITool, IAgentTool
             return EmitFailure($"Too many tasks ({args.Tasks.Count}); maximum allowed per dispatch is {maxTasks}.", args.Tasks.Count);
         }
 
+        string? sharedContext = !string.IsNullOrWhiteSpace(args.SharedContext) ? args.SharedContext.Trim() : null;
+        if (string.IsNullOrWhiteSpace(sharedContext) && _options.SharedContextProvider is not null)
+        {
+            try
+            {
+                string combinedQuery = string.Join(" ", args.Tasks.ConvertAll(static t => t?.Prompt ?? string.Empty));
+                string? provided = _options.SharedContextProvider(combinedQuery);
+                if (!string.IsNullOrWhiteSpace(provided))
+                {
+                    sharedContext = provided.Trim();
+                }
+            }
+            catch
+            {
+                // Shared context enrichment is best-effort.
+            }
+        }
+
         var validInputs = new List<StrixTeamToolTaskInput>(args.Tasks.Count);
         for (int i = 0; i < args.Tasks.Count; i++)
         {
@@ -158,6 +185,13 @@ public sealed class StrixTeamDispatchTool : ITool, IAgentTool
             if (item is null || string.IsNullOrWhiteSpace(item.Prompt))
             {
                 return EmitFailure($"Task at index {i} must include a non-empty 'prompt'.", args.Tasks.Count);
+            }
+
+            if (!string.IsNullOrWhiteSpace(sharedContext) &&
+                !item.Prompt.Contains("[SHARED WORKSPACE CONTEXT]", StringComparison.Ordinal) &&
+                !item.Prompt.Contains("Active Workspace Snapshot:", StringComparison.Ordinal))
+            {
+                item = item with { Prompt = $"[SHARED WORKSPACE CONTEXT]\n{sharedContext}\n\n[TASK]\n{item.Prompt.Trim()}" };
             }
 
             validInputs.Add(item);
@@ -194,9 +228,12 @@ public sealed class StrixTeamDispatchTool : ITool, IAgentTool
             TimestampUtc: DateTimeOffset.UtcNow));
 
         StrixTeamDispatchResponse response;
+        Action<StrixTeamStreamEvent>? streamListener = OnStreamEvent ?? _onStreamEvent;
         try
         {
-            response = await _client.DispatchAsync(request, ct).ConfigureAwait(false);
+            response = streamListener is not null
+                ? await _client.DispatchStreamAsync(request, streamListener, ct).ConfigureAwait(false)
+                : await _client.DispatchAsync(request, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -320,6 +357,11 @@ public sealed class StrixTeamDispatchTool : ITool, IAgentTool
                             ["type"] = "string",
                             ["description"] = "Optional target member id, role, or 'auto'."
                         },
+                        ["prefer_member"] = new JsonObject
+                        {
+                            ["type"] = "string",
+                            ["description"] = "Optional preferred member id when member is 'auto'; falls back cleanly if busy/offline."
+                        },
                         ["max_tokens"] = new JsonObject
                         {
                             ["type"] = "integer",
@@ -348,6 +390,11 @@ public sealed class StrixTeamDispatchTool : ITool, IAgentTool
             {
                 ["type"] = "string",
                 ["description"] = "Neuralese compaction mode: 'shorthand', 'auto', or 'off'."
+            },
+            ["shared_context"] = new JsonObject
+            {
+                ["type"] = "string",
+                ["description"] = "Optional shared context prefix prepended uniformly across all tasks for KV prefix caching."
             }
         },
         ["required"] = new JsonArray("tasks")
