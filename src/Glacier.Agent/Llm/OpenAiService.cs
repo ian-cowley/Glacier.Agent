@@ -156,7 +156,7 @@ public class OpenAiService : ILlmService, IDisposable
             return null;
 
         bool ownsClient = httpClient == null;
-        HttpClient client = httpClient ?? new HttpClient();
+        HttpClient client = httpClient ?? CreateDiscoveryHttpClient(targets);
         TimeSpan timeout = perEndpointTimeout ?? TimeSpan.FromMilliseconds(350);
 
         if (targets.Count == 1)
@@ -264,6 +264,24 @@ public class OpenAiService : ILlmService, IDisposable
         }
 
         return list;
+    }
+
+    private static HttpClient CreateDiscoveryHttpClient(IReadOnlyList<string> targets)
+    {
+        foreach (string target in targets)
+        {
+            if (Uri.TryCreate(target, UriKind.Absolute, out Uri? uri) &&
+                (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) &&
+                !uri.IsLoopback &&
+                !string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpClient();
+            }
+        }
+
+        // Loopback NPU discovery probes (127.0.0.1 / localhost) must not be routed through HTTP_PROXY.
+        return new HttpClient(new SocketsHttpHandler { UseProxy = false });
     }
 
     private static string StripTrailingV1(string url)

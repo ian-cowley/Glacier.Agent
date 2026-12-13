@@ -50,3 +50,40 @@ Zero-reflection JSON-RPC 2.0 transport backed by `AgentMcpJsonContext`:
 - **`McpServer`:** Registers `McpTool` handlers via `RegisterTool` and dispatches `initialize`, `tools/list`, and `tools/call`.
 - **`McpClient`:** Performs `InitializeAsync()`, lists remote tools, and executes `CallToolAsync(name, jsonArgs)`.
 - **`McpToolAdapter`:** Wraps remote MCP tools as native `IAgentTool` instances inside `AgentExecutionEngine`.
+
+---
+
+## 5. Hardware-Gated MOAT Pipelines (`HardwareGatedMigrationPipeline`)
+
+`HardwareGatedMigrationPipeline` executes a 5-role workflow (`Intake -> Planner -> Porter -> Reviewer -> HardwareValidator`) on top of `SequentialAgent` and `LoopAgent`.
+
+```csharp
+using Glacier.Agent;
+using Glacier.Agent.Workflows;
+
+using var skillStore = new FileMoatSkillStore("moat-skills.json");
+var gates = new IHardwareValidationGate[]
+{
+    new MinimalDiffHygieneGate(),
+    NumericalParityGate.FromArraySampler((ctx, ct) => ValueTask.FromResult((gpuOut, cpuRef)))
+};
+
+var pipeline = new HardwareGatedMigrationPipeline(
+    "cuda-to-rocm",
+    "Hardware-gated migration loop",
+    intakeAgent,
+    plannerAgent,
+    porterAgent,
+    reviewerAgent,
+    gates,
+    new MoatPipelineOptions { MaxRepairTurns = 4 },
+    skillStore);
+
+MoatMigrationResult result = await pipeline.ExecuteAsync(request, llmService);
+```
+
+- **`SandboxCompileGate`:** Runs real compiler commands in `OsProcessSandbox` and extracts structured diagnostics.
+- **`TargetArchitectureGate`:** Validates required Wave32, Wave64, and Windows runtime targets and fails closed when targets are missing.
+- **`NumericalParityGate`:** Computes `MaxAbsoluteError`, `MaxRelativeError`, `CosineSimilarity`, and finiteness checks on candidate tensors.
+- **`MinimalDiffHygieneGate`:** Enforces file bounds, path ownership, and wavefront guard rules on candidate patches.
+- **`IMoatSkillStore` & `MoatLessonExtractor`:** Captures verified failure-to-fix patterns and injects relevant lessons before planning.

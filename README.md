@@ -75,6 +75,7 @@ var toolResult = await client.CallToolAsync("fetch_data", "{}");
 ## What You Can Do
 
 - **Autonomous Loops, Escalation & Actor Swarms (`Glacier.Agent.Runtime`, `Tools`):** Run multi-step `IAgentChatModel` tool loops (`AgentExecutionEngine`), escalate blockers via Native AOT `ConsultArchitectTool` (`ConsultArchitectOptions` with circuit-breaker & escalation predicates), isolate message-driven `AgentActor` loops under `ActorSupervisor`, and coordinate agents through `MultiAgentSwarm`.
+- **Hardware-Gated MOAT Pipelines (`Glacier.Agent.Workflows`, `Verification`):** Orchestrate `Intake -> Planner -> Porter -> Reviewer -> HardwareValidator` loops with `HardwareGatedMigrationPipeline`. Validate real builds, Wave32/Wave64 targets, numerical parity, and minimal-diff hygiene through `IHardwareValidationGate` and `IMoatSkillStore`.
 - **LLM Clients, Sessions & Telemetry (`Llm`, `Sessions`, `Telemetry`):** Call OpenAI-compatible or Gemini APIs (`OpenAiService`, `GeminiService`, `LlmServiceChatModel`) with streaming Qwen4 `<tool_call>` XML suppression/extraction (`StreamingToolCallContentFilter` / `QwenToolCallXmlParser`), balanced JSON extraction, and RFC 8259 surrogate-pair sanitization; persist conversation transcripts (`FileSessionProvider`, `MemorySessionProvider`) and emit OpenTelemetry spans (`AgentTelemetry`).
 - **OS Process Sandboxing (`Glacier.Agent.Sandbox`):** Execute untrusted tools inside Win32 Job Objects / AppContainer on Windows and `clone3`/`unshare` namespaces + `pivot_root` + `seccomp-bpf` on Linux (failing closed when namespace isolation is required on unsupported hosts).
 - **MCP, CLI & Vector Subsystems:** Connect MCP tools without reflection (`McpClient`, `McpServer`, `McpToolAdapter`), build Native AOT command parsers (`CliApp`), tokenize with AVX2 radix tries (`SimdRadixTrieTokenizer`), and search `HnswVectorIndex` / `IvfPqVectorIndex`.
@@ -102,6 +103,8 @@ Measured in `Release` on Windows 11 with an AMD Ryzen AI 9 HX 370 (Zen 5, AVX-51
 | `QwenToolCallXmlParser.ExtractToolCalls` | 2-call XML + JSON payload | 313,056 ops/s | 3.194 us/op |
 | `StreamingToolCallContentFilter` | 10 split chunks/message | 4,917,001 chunks/s | 203.4 ns/chunk |
 | `ConsultArchitectTool` fast paths | Escalation skip / circuit open | 1.35M / 1.31M calls/s | 0.742 / 0.763 us |
+| `NumericalParityGate.ComputeMetrics` | `4,096`-float parity check (BDN `56 B` alloc) | 80,143 checks/s | 4.851 us (BDN) |
+| `HardwareGatedMigrationPipeline` | Full 5-role pipeline + gates + skill store | 16,032 runs/s | 31.578 us (BDN) |
 
 See [the full benchmark suite](docs/benchmarks.md) for reproduction commands and hardware specifications.
 
@@ -114,7 +117,7 @@ See [the full benchmark suite](docs/benchmarks.md) for reproduction commands and
   - [OS Sandbox, Vector Indexing, Tokenizer & CLI](docs/manual/sandbox-and-indexing.md)
 - [Architecture](docs/architecture.md) — Runtime topology, mailbox supervision, sandbox guarantees, and AOT serialization
 - [Benchmarks](docs/benchmarks.md) — Workstation specs and empirical Release metrics
-- [Changelog](CHANGELOG.md) — Version history (`v1.7.1`)
+- [Changelog](CHANGELOG.md) — Version history (`v1.10.0`)
 
 ---
 

@@ -16,4 +16,7 @@ public static class Telemetry
     public static readonly Counter<long> VerificationPassesCounter = Meter.CreateCounter<long>("Glacier.Agent_verification_passes_total", "passes", "Total number of agent self-verification checks that passed");
     public static readonly Counter<long> VerificationFailuresCounter = Meter.CreateCounter<long>("Glacier.Agent_verification_failures_total", "failures", "Total number of agent self-verification checks that failed");
     public static readonly Counter<long> CircuitBreakerTripsCounter = Meter.CreateCounter<long>("Glacier.Agent_verification_circuit_breaker_trips_total", "trips", "Total number of times the consecutive verification retry circuit breaker tripped");
+    public static readonly Counter<long> MoatStageRunsCounter = Meter.CreateCounter<long>("Glacier.Agent_moat_stage_runs_total", "runs", "Total number of MOAT pipeline role executions");
+    public static readonly Counter<long> MoatHardwareGateChecksCounter = Meter.CreateCounter<long>("Glacier.Agent_moat_hardware_gate_checks_total", "checks", "Total number of MOAT hardware validation gate evaluations");
+    public static readonly Counter<long> MoatLessonsExtractedCounter = Meter.CreateCounter<long>("Glacier.Agent_moat_lessons_extracted_total", "lessons", "Total number of MOAT compounding skill lessons extracted");
 }

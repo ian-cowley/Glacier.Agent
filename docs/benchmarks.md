@@ -54,3 +54,16 @@ Measured in `Release` (`net10.0`, `100,000` iterations after `2,000`-iteration w
 | `StreamingToolCallContentFilter` | `10` split token chunks/msg (`<tool_call>` held/suppressed) | `203.4 ns/chunk` (`2.034 us/msg`) | `4,917,001 chunks/s` | `3,728 B/msg` |
 | `ConsultArchitectTool` (`skipped`) | Escalation predicate reject fast-path (`RequireEscalationTrigger=true`) | `0.742 us/call` | `1,347,894 calls/s` | `288 B/call` |
 | `ConsultArchitectTool` (`circuit_open`) | Open circuit-breaker fast-path (no remote dispatch) | `0.763 us/call` | `1,310,281 calls/s` | `304 B/call` |
+
+---
+
+## MOAT Hardware-Gated Pipeline & Validation Gates (Release)
+
+Measured in `Release` (`net10.0`, `.NET SDK 11.0.101`, AMD Ryzen AI 9 HX 370) via direct loop and BenchmarkDotNet `v0.15.8` (`ShortRun`, `InProcessEmitToolchain`):
+
+| Component | Direct Throughput | Direct Latency | BDN Mean | BDN Allocated |
+| :--- | ---: | ---: | ---: | ---: |
+| `NumericalParityGate.ComputeMetrics` (`4,096` floats) | `80,143 checks/s` | `12.48 us/check` | `4,851.4 ns` | `56 B` |
+| `MinimalDiffHygieneGate.AnalyzePatch` | `230,819 checks/s` | `4.33 us/check` | `587.3 ns` | `3,376 B` |
+| `InMemoryMoatSkillStore.QueryRelevantAsync` (`50` lessons) | `69,546 queries/s` | `14.38 us/query` | `4,810.9 ns` | `14,080 B` |
+| `HardwareGatedMigrationPipeline.ExecuteAsync` (5-role + 2 gates) | `16,032 runs/s` | `62.37 us/run` | `31,578.0 ns` | `71,175 B` |
