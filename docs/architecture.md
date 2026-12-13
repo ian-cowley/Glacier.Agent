@@ -9,6 +9,16 @@
 ## Subsystem Topology
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {
+  'background': '#0f1014',
+  'primaryColor': '#181a20',
+  'primaryTextColor': '#e5e7eb',
+  'primaryBorderColor': '#06b6d4',
+  'lineColor': '#8b93a3',
+  'secondaryColor': '#131419',
+  'tertiaryColor': '#1e2028',
+  'fontFamily': 'Inter, Segoe UI, sans-serif'
+}}}%%
 flowchart TB
     Loop["AgentExecutionEngine (IAgentChatModel + Tool Registry)"] --> Swarm["MultiAgentSwarm + ActorSupervisor + AgentActor"]
     Loop --> LLM["OpenAiService (QwenToolCallXmlParser + StreamingToolCallContentFilter) / GeminiService"]
@@ -22,9 +32,9 @@ flowchart TB
     Moat --> Skills["IMoatSkillStore (InMemory / File + MoatLessonExtractor)"]
     Gates --> Sandbox
 
-    style Moat fill:#1f6feb,stroke:#58a6ff,color:#ffffff
-    style Gates fill:#8957e5,stroke:#bc8cff,color:#ffffff
-    style Skills fill:#238636,stroke:#3fb950,color:#ffffff
+    style Moat fill:#181a20,stroke:#06b6d4,stroke-width:1.5px,color:#e5e7eb
+    style Gates fill:#1e2028,stroke:#22d3ee,stroke-width:1.5px,color:#e5e7eb
+    style Skills fill:#131419,stroke:#0891b2,stroke-width:1.5px,color:#e5e7eb
 ```
 
 ---
