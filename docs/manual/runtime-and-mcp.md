@@ -48,7 +48,7 @@ Zero-reflection JSON-RPC 2.0 transport backed by `AgentMcpJsonContext`:
 
 - **Transports:** `InMemoryMcpTransport` (in-process connected stream pairs for testing or embedded tooling) and `StreamMcpTransport` (stdio/pipe streaming).
 - **`McpServer`:** Registers `McpTool` handlers via `RegisterTool` and dispatches `initialize`, `tools/list`, and `tools/call`.
-- **`McpClient`:** Performs `InitializeAsync()`, lists remote tools, and executes `CallToolAsync(name, jsonArgs)`.
+- **`McpClient`:** Runs `InitializeAsync()`, lists remote tools, and executes `CallToolAsync(name, jsonArgs)`.
 - **`McpToolAdapter`:** Wraps remote MCP tools as native `IAgentTool` instances inside `AgentExecutionEngine`.
 
 ---
