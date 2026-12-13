@@ -18,6 +18,13 @@ flowchart TB
     Loop --> Tok["SimdRadixTrieTokenizer (AVX2 32B Child Match)"]
     Loop --> Sandbox["OsProcessSandbox (Win32 Job/AppContainer | Linux clone3/seccomp)"]
     Loop --> Sess["FileSessionProvider / MemorySessionProvider + AgentTelemetry"]
+    Moat["HardwareGatedMigrationPipeline (Intake -> Planner -> Porter -> Reviewer -> Validator)"] --> Gates["IHardwareValidationGate (Compile, Target, Parity, Diff Hygiene)"]
+    Moat --> Skills["IMoatSkillStore (InMemory / File + MoatLessonExtractor)"]
+    Gates --> Sandbox
+
+    style Moat fill:#1f6feb,stroke:#58a6ff,color:#ffffff
+    style Gates fill:#8957e5,stroke:#bc8cff,color:#ffffff
+    style Skills fill:#238636,stroke:#3fb950,color:#ffffff
 ```
 
 ---
@@ -29,3 +36,4 @@ flowchart TB
 3. **Bounded Architect Escalation:** `ConsultArchitectTool` caches an immutable `StaticSystemPrefix` `LlmContent` instance across calls for remote KV prefix cache hits, rejects non-escalating requests before touching the wire when `RequireEscalationTrigger` is enabled, and isolates slow/down endpoints with a half-open probe circuit breaker (`CircuitBreakerFailureThreshold`, `CircuitBreakerCooldown`).
 4. **Thread-Safe Actor & Index Access:** `AgentActor` isolates mailbox state per actor using bounded `Channel` queues, while `HnswVectorIndex` coordinates concurrent reads and writes safely for span-based searches.
 5. **Fail-Closed OS Containment:** `OsProcessSandbox` validates positive memory/process caps up front, restricts environment variable propagation (`s_fallbackEnvAllowlist`), caps captured output at `4 MB`, and enforces native OS namespace/Job isolation rather than silently falling back when isolation is required.
+6. **Hardware-Gated Migration & Compounding Skill Loop:** `HardwareGatedMigrationPipeline` composes `SequentialAgent`, `LoopAgent`, `VerificationCircuitBreaker`, and `CompositeHardwareGateHook` with zero reflection. `MoatLessonExtractor` distills validated failure-to-fix patterns into `IMoatSkillStore` via `AdkJsonContext`.

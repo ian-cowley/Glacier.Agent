@@ -5,9 +5,11 @@ using System.Diagnostics;
 using System.Text;
 using BenchmarkDotNet.Running;
 using Glacier.Agent.CommandLine;
+using Glacier.Agent.Llm;
 using Glacier.Agent.Runtime;
 using Glacier.Agent.Tokenizer;
 using Glacier.Agent.VectorIdx;
+using Glacier.Agent.Workflows;
 
 public static class Program
 {
@@ -15,7 +17,7 @@ public static class Program
     {
         if (args.Length > 0 && args[0].Equals("--bdn", StringComparison.OrdinalIgnoreCase))
         {
-            BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);
+            BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args[1..]);
             return;
         }
 
@@ -27,6 +29,7 @@ public static class Program
         RunCommandLineMicrobenchmark();
         RunVectorIndexMicrobenchmark();
         RunActorRuntimeMicrobenchmark();
+        RunMoatPipelineMicrobenchmark();
 
         Console.WriteLine("================================================================================");
         Console.WriteLine("           ALL PERFORMANCE CHECKS COMPLETED SUCCESSFULLY                        ");
@@ -170,5 +173,60 @@ public static class Program
 
         double msgPerSec = iters / sw.Elapsed.TotalSeconds;
         Console.WriteLine($"    Mailbox Enqueue:  {msgPerSec:N0} msgs/sec");
+    }
+
+    private static void RunMoatPipelineMicrobenchmark()
+    {
+        Console.WriteLine("\n[5] MOAT Hardware-Gated Pipeline & Validation Gates:");
+        var bench = new MoatPipelineBenchmark();
+        bench.Setup();
+
+        // Warmup
+        for (int i = 0; i < 200; i++)
+        {
+            bench.NumericalParityGate_ComputeMetrics_4096();
+            bench.MinimalDiffHygieneGate_AnalyzePatch();
+            _ = bench.MoatSkillStore_QueryRelevant_50().Result;
+        }
+        for (int i = 0; i < 20; i++)
+        {
+            bench.HardwareGatedMigrationPipeline_ExecuteAsync().GetAwaiter().GetResult();
+        }
+
+        const int parityIters = 100_000;
+        var swParity = Stopwatch.StartNew();
+        for (int i = 0; i < parityIters; i++)
+        {
+            bench.NumericalParityGate_ComputeMetrics_4096();
+        }
+        swParity.Stop();
+        Console.WriteLine($"    Parity Gate (4096F):   {parityIters / swParity.Elapsed.TotalSeconds:N0} checks/sec ({swParity.Elapsed.TotalMilliseconds * 1000.0 / parityIters:F2} us/check)");
+
+        const int diffIters = 50_000;
+        var swDiff = Stopwatch.StartNew();
+        for (int i = 0; i < diffIters; i++)
+        {
+            bench.MinimalDiffHygieneGate_AnalyzePatch();
+        }
+        swDiff.Stop();
+        Console.WriteLine($"    Diff Hygiene Gate:     {diffIters / swDiff.Elapsed.TotalSeconds:N0} checks/sec ({swDiff.Elapsed.TotalMilliseconds * 1000.0 / diffIters:F2} us/check)");
+
+        const int storeIters = 50_000;
+        var swStore = Stopwatch.StartNew();
+        for (int i = 0; i < storeIters; i++)
+        {
+            _ = bench.MoatSkillStore_QueryRelevant_50().Result;
+        }
+        swStore.Stop();
+        Console.WriteLine($"    Skill Store Query(50): {storeIters / swStore.Elapsed.TotalSeconds:N0} queries/sec ({swStore.Elapsed.TotalMilliseconds * 1000.0 / storeIters:F2} us/query)");
+
+        const int pipeIters = 2_000;
+        var swPipe = Stopwatch.StartNew();
+        for (int i = 0; i < pipeIters; i++)
+        {
+            bench.HardwareGatedMigrationPipeline_ExecuteAsync().GetAwaiter().GetResult();
+        }
+        swPipe.Stop();
+        Console.WriteLine($"    Full 5-Agent Pipeline: {pipeIters / swPipe.Elapsed.TotalSeconds:N0} runs/sec ({swPipe.Elapsed.TotalMilliseconds * 1000.0 / pipeIters:F2} us/run)");
     }
 }

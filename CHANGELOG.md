@@ -2,6 +2,20 @@
 
 All notable changes to `Glacier.Agent` are documented here.
 
+## v1.10.0 (2026-12-13)
+
+- **MOAT 5-Agent Hardware-Gated Migration Pipeline (`Glacier.Agent.Workflows`):**
+  - Added `HardwareGatedMigrationPipeline` (`IAgent`) orchestrating `Intake -> Planner` (`SequentialAgent`) and `Porter -> Reviewer -> HardwareValidator` (`LoopAgent` + `VerificationCircuitBreaker`).
+  - Added `IMoatSkillStore`, `InMemoryMoatSkillStore`, `FileMoatSkillStore`, and `MoatLessonExtractor` for failure-to-skill lesson distillation and compounding recall.
+- **Pluggable Hardware Validation Gates (`Glacier.Agent`):**
+  - Added `IHardwareValidationGate`, `DelegateHardwareValidationGate`, and `CompositeHardwareGateHook` (`IVerificationHook`).
+  - Added `SandboxCompileGate` (`OsProcessSandbox`), `TargetArchitectureGate` (Wave32/Wave64/Windows runtime probes), `NumericalParityGate` (max abs/rel error, cosine similarity, finiteness), and `MinimalDiffHygieneGate` (scope and wavefront guard checks).
+  - Registered all pipeline, gate, and skill DTOs in `AdkJsonContext` and `AdkIndentedJsonContext` for zero-reflection Native AOT serialization, and added `Telemetry` counters for MOAT stages, gate checks, and extracted lessons.
+- **NPU Discovery Proxy Isolation (`OpenAiService`):**
+  - Bypassed `HTTP_PROXY` for loopback NPU discovery probes (`127.0.0.1` / `localhost`) when callers omit an explicit `HttpClient`.
+- **Benchmarks & Tests:**
+  - Added `MoatPipelineAndGatesTests` (`8` unit and integration tests; `201/201` total tests passing) and `MoatPipelineBenchmark` in `Glacier.Agent.Benchmarks`.
+
 ## v1.9.0 (2026-12-10)
 
 - **Streaming SSE Multi-Node Dispatch & Diverse-Model Routing (`StrixTeamClient`, `StrixTeamModels`, `StrixTeamDispatchTool`, `AgentSerializationContext`):**

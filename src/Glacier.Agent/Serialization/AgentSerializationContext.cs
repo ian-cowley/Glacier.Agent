@@ -8,6 +8,7 @@ using System.Threading;
 using Glacier.Agent.Llm;
 using Glacier.Agent.Sandbox;
 using Glacier.Agent.Tools;
+using Glacier.Agent.Workflows;
 
 namespace Glacier.Agent.Serialization;
 
@@ -65,6 +66,25 @@ namespace Glacier.Agent.Serialization;
 [JsonSerializable(typeof(StrixTeamStreamStartPayload))]
 [JsonSerializable(typeof(StrixTeamStreamWorkerDonePayload))]
 [JsonSerializable(typeof(StrixTeamStreamSynthesisStartPayload))]
+[JsonSerializable(typeof(HardwareGateKind))]
+[JsonSerializable(typeof(HardwareTargetPlatform))]
+[JsonSerializable(typeof(HardwareTargetSpec))]
+[JsonSerializable(typeof(List<HardwareTargetSpec>))]
+[JsonSerializable(typeof(NumericalParityThresholds))]
+[JsonSerializable(typeof(NumericalParityMetrics))]
+[JsonSerializable(typeof(DiffHygienePolicy))]
+[JsonSerializable(typeof(DiffHygieneReport))]
+[JsonSerializable(typeof(HardwareGateOutcome))]
+[JsonSerializable(typeof(List<HardwareGateOutcome>))]
+[JsonSerializable(typeof(MoatRole))]
+[JsonSerializable(typeof(MoatFailureCategory))]
+[JsonSerializable(typeof(MoatSkillLesson))]
+[JsonSerializable(typeof(List<MoatSkillLesson>))]
+[JsonSerializable(typeof(MoatLessonCatalog))]
+[JsonSerializable(typeof(MoatStageRecord))]
+[JsonSerializable(typeof(List<MoatStageRecord>))]
+[JsonSerializable(typeof(MoatMigrationRequest))]
+[JsonSerializable(typeof(MoatMigrationResult))]
 public partial class AdkJsonContext : JsonSerializerContext
 {
 }
@@ -77,6 +97,8 @@ public partial class AdkJsonContext : JsonSerializerContext
 [JsonSerializable(typeof(List<LlmContent>))]
 [JsonSerializable(typeof(VerificationResult))]
 [JsonSerializable(typeof(SandboxExecutionResult))]
+[JsonSerializable(typeof(MoatLessonCatalog))]
+[JsonSerializable(typeof(MoatMigrationResult))]
 public partial class AdkIndentedJsonContext : JsonSerializerContext
 {
 }

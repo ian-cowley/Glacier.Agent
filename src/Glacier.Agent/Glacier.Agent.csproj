@@ -12,8 +12,8 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageId>Glacier.Agent</PackageId>
-    <Version>1.9.0</Version>
-    <PackageReleaseNotes>v1.9.0: Added SSE streaming StrixTeamClient.DispatchStreamAsync, soft PreferMember diverse-model routing, uniform SharedContextProvider injection, AOT StrixTeamStreamEvent DTOs, and Glacier.MemEx 1.6.1 alignment.</PackageReleaseNotes>
+    <Version>1.10.0</Version>
+    <PackageReleaseNotes>v1.10.0: Added MOAT 5-agent HardwareGatedMigrationPipeline, pluggable hardware validation gates (SandboxCompileGate, TargetArchitectureGate, NumericalParityGate, MinimalDiffHygieneGate, CompositeHardwareGateHook), compounding IMoatSkillStore/MoatLessonExtractor, and full AdkJsonContext Native AOT support.</PackageReleaseNotes>
     <Authors>Ian Cowley</Authors>
     <Company>Glacier High-Performance Ecosystem</Company>
     <Description>Pure C# .NET 10 Autonomous Agent Runtime, compressed SIMD Radix Trie Tokenizer, Native AOT Branchless CLI, trained IVF-PQ / thread-safe HNSW Vector Index, and source-generated MCP Event Bus.</Description>
