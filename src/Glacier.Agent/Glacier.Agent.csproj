@@ -61,5 +61,6 @@
   </ItemGroup>
   <ItemGroup Condition="!Exists('../../../Glacier.MemEx/src/Glacier.MemEx/Glacier.MemEx.csproj') or '$(UseLocalProjectReferences)' == 'false'">
     <PackageReference Include="Glacier.MemEx" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" />
   </ItemGroup>
 </Project>
