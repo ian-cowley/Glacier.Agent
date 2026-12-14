@@ -44,9 +44,9 @@ var toolResult = await client.CallToolAsync("fetch_data", "{}");
 
 ## Capabilities & Highlights
 
-- **Tool Loops, Swarms & Escalation (`Runtime`, `Tools`):** Drive multi-step `IAgentChatModel` loops (`AgentExecutionEngine`), isolate mailbox actors (`AgentActor`, `ActorSupervisor`, `MultiAgentSwarm`), and gate architect escalation via `ConsultArchitectTool` (`0.742 us` skip fast-path).
+- **Tool Loops, Swarms & Multimodal Tools (`Runtime`, `Tools`):** Drive multi-step `IAgentChatModel` loops (`AgentExecutionEngine`), isolate mailbox actors (`AgentActor`, `ActorSupervisor`, `MultiAgentSwarm`), invoke local OpenAI-compatible media servers via `LocalMediaToolSuite` (`generate_image`, `speak_text`, `transcribe_audio`, `embed_media`), and gate architect escalation via `ConsultArchitectTool` (`0.742 us` skip fast-path).
 - **Hardware-Gated MOAT Pipelines (`Workflows`, `Verification`):** Run 5-role `HardwareGatedMigrationPipeline` loops guarded by `SandboxCompileGate`, `TargetArchitectureGate`, `NumericalParityGate`, `MinimalDiffHygieneGate`, and `IMoatSkillStore`.
-- **LLM Clients & Streaming Hardening (`Llm`, `Sessions`, `Telemetry`):** Call OpenAI-compatible or Gemini APIs with streaming `<tool_call>` XML extraction (`QwenToolCallXmlParser`, `203.4 ns/chunk`), surrogate-pair repair, disk session logs (`FileSessionProvider`), and OpenTelemetry spans (`AgentTelemetry`).
+- **LLM Clients, Inline Media & Proxy Isolation (`Llm`, `Sessions`, `Telemetry`):** Call OpenAI-compatible or Gemini APIs with AOT `LlmInlineData`/`LlmPart.InlineData` binary attachments, streaming `<tool_call>` XML extraction (`QwenToolCallXmlParser`, `203.4 ns/chunk`), surrogate-pair repair, automatic loopback/LAN `HTTP_PROXY` bypass (`GlacierAgentHttpClientFactory` in `OpenAiService` and `StrixTeamClient`), disk session logs (`FileSessionProvider`), and OpenTelemetry spans (`AgentTelemetry`).
 - **OS Sandboxing, MCP, Tokenizer & Vectors:** Isolate untrusted subprocesses (`OsProcessSandbox`), bridge reflection-free MCP tools (`McpClient`, `McpServer`), encode UTF-8 via `SimdRadixTrieTokenizer`, and search `HnswVectorIndex` / `IvfPqVectorIndex`.
 
 ## Benchmarks

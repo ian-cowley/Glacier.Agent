@@ -44,6 +44,44 @@ public class LlmContent
 
     public static LlmContent User(string text) => new() { Role = "user", Parts = { new LlmPart { Text = text } } };
     public static LlmContent Model(string text) => new() { Role = "model", Parts = { new LlmPart { Text = text } } };
+
+    public static LlmContent UserWithInlineData(string text, string mimeType, ReadOnlySpan<byte> rawBytes) => new()
+    {
+        Role = "user",
+        Parts =
+        {
+            new LlmPart { Text = text },
+            new LlmPart { InlineData = new LlmInlineData(mimeType, rawBytes) }
+        }
+    };
+}
+
+/// <summary>
+/// Inline Base64-encoded multimodal binary payload (image, audio, video, or document)
+/// embedded inside an <see cref="LlmPart"/> with full Native AOT serialization support.
+/// </summary>
+public sealed class LlmInlineData
+{
+    [JsonPropertyName("mimeType")]
+    public string MimeType { get; set; } = string.Empty;
+
+    [JsonPropertyName("data")]
+    public string Base64Data { get; set; } = string.Empty;
+
+    public LlmInlineData()
+    {
+    }
+
+    public LlmInlineData(string mimeType, ReadOnlySpan<byte> rawBytes)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(mimeType);
+        MimeType = mimeType;
+        Base64Data = Convert.ToBase64String(rawBytes);
+    }
+
+    public byte[] DecodeBytes() => string.IsNullOrEmpty(Base64Data)
+        ? Array.Empty<byte>()
+        : Convert.FromBase64String(Base64Data);
 }
 
 public class LlmPart
@@ -51,6 +89,10 @@ public class LlmPart
     [JsonPropertyName("text")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Text { get; set; }
+
+    [JsonPropertyName("inlineData")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LlmInlineData? InlineData { get; set; }
 
     [JsonPropertyName("functionCall")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
