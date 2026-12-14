@@ -20,6 +20,7 @@ namespace Glacier.Agent.Serialization;
 [JsonSerializable(typeof(List<LlmContent>))]
 [JsonSerializable(typeof(LlmContent))]
 [JsonSerializable(typeof(LlmPart))]
+[JsonSerializable(typeof(LlmInlineData))]
 [JsonSerializable(typeof(LlmFunctionCall))]
 [JsonSerializable(typeof(LlmFunctionResponse))]
 [JsonSerializable(typeof(JsonNode))]
@@ -85,6 +86,14 @@ namespace Glacier.Agent.Serialization;
 [JsonSerializable(typeof(List<MoatStageRecord>))]
 [JsonSerializable(typeof(MoatMigrationRequest))]
 [JsonSerializable(typeof(MoatMigrationResult))]
+[JsonSerializable(typeof(GenerateImageToolArgs))]
+[JsonSerializable(typeof(SpeakTextToolArgs))]
+[JsonSerializable(typeof(TranscribeAudioToolArgs))]
+[JsonSerializable(typeof(EmbedMediaToolArgs))]
+[JsonSerializable(typeof(LocalMediaToolResponse))]
+[JsonSerializable(typeof(OpenAiImageGenerationWireRequest))]
+[JsonSerializable(typeof(OpenAiSpeechWireRequest))]
+[JsonSerializable(typeof(OpenAiEmbeddingWireRequest))]
 public partial class AdkJsonContext : JsonSerializerContext
 {
 }
@@ -95,6 +104,7 @@ public partial class AdkJsonContext : JsonSerializerContext
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     WriteIndented = true)]
 [JsonSerializable(typeof(List<LlmContent>))]
+[JsonSerializable(typeof(LlmInlineData))]
 [JsonSerializable(typeof(VerificationResult))]
 [JsonSerializable(typeof(SandboxExecutionResult))]
 [JsonSerializable(typeof(MoatLessonCatalog))]

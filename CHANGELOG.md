@@ -2,6 +2,17 @@
 
 All notable changes to `Glacier.Agent` are documented here.
 
+## v1.11.0 (2026-12-14)
+
+- **Native AOT Multimodal Message Payloads (`Glacier.Agent.Llm`):**
+  - Added `LlmInlineData` (`MimeType`, `Base64Data`, `DecodeBytes()`), `LlmPart.InlineData` (omitted from JSON when null), and `LlmContent.UserWithInlineData(text, mimeType, rawBytes)`, registered in source-generated `AdkJsonContext` (`AgentSerializationContext.cs`).
+- **Local OpenAI Multimodal Tool Suite (`LocalMediaToolSuite`, `Glacier.Agent.Tools`):**
+  - Added zero-new-dependency `LocalMediaToolSuite` exposing four `ITool` tools (`generate_image`, `speak_text`, `transcribe_audio`, `embed_media`) over any OpenAI-compatible media server (such as `Glacier.Serve`), backed by `LocalMediaToolOptions`, typed AOT wire/tool DTOs (`GenerateImageToolArgs`, `SpeakTextToolArgs`, `TranscribeAudioToolArgs`, `EmbedMediaToolArgs`, `LocalMediaToolResponse`), and automatic loopback proxy bypass (`LocalMediaToolSuite.IsLoopbackUri`).
+- **Loopback & Private-LAN HTTP Proxy Isolation (`GlacierAgentHttpClientFactory`):**
+  - Added shared `GlacierAgentHttpClientFactory` with `LocalBypassWebProxy` bypassing `HTTP_PROXY` for loopback (`localhost`, `127.0.0.1`, `::1`), `.local` mDNS, and private RFC1918 / link-local / IPv6 ULA LAN hosts while keeping system proxy routing for public endpoints; wired into `OpenAiService` (including NPU discovery probes) and `StrixTeamClient`.
+- **Tests:**
+  - Added `LocalMediaToolSuiteTests` (`204/204` tests passing) covering `LlmPart.InlineData` AOT round-trips, loopback URI classification, and all four media tools over loopback (plus live E2E verification against `Glacier.Serve`).
+
 ## v1.10.0 (2026-12-13)
 
 - **MOAT 5-Agent Hardware-Gated Migration Pipeline (`Glacier.Agent.Workflows`):**
