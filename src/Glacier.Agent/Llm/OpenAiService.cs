@@ -95,10 +95,7 @@ public class OpenAiService : ILlmService, IDisposable
         _debugWriter = debugWriter;
         AgentId = string.IsNullOrWhiteSpace(agentId) ? null : agentId.Trim();
         _ownsHttpClient = httpClient == null;
-        _httpClient = httpClient ?? new HttpClient
-        {
-            Timeout = timeout ?? TimeSpan.FromMinutes(5)
-        };
+        _httpClient = httpClient ?? GlacierAgentHttpClientFactory.CreateClient(timeout ?? TimeSpan.FromMinutes(5));
     }
 
     public static string NormalizeBaseUrl(string baseUrl)
@@ -273,14 +270,13 @@ public class OpenAiService : ILlmService, IDisposable
             if (Uri.TryCreate(target, UriKind.Absolute, out Uri? uri) &&
                 (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) &&
-                !uri.IsLoopback &&
-                !string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase))
+                !GlacierAgentHttpClientFactory.IsBypassedUri(uri))
             {
-                return new HttpClient();
+                return GlacierAgentHttpClientFactory.CreateClient();
             }
         }
 
-        // Loopback NPU discovery probes (127.0.0.1 / localhost) must not be routed through HTTP_PROXY.
+        // Loopback and local/LAN NPU discovery probes must not be routed through HTTP_PROXY.
         return new HttpClient(new SocketsHttpHandler { UseProxy = false });
     }
 

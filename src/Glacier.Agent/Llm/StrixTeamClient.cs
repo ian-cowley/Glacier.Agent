@@ -35,10 +35,7 @@ public sealed class StrixTeamClient : IDisposable
     {
         _endpoint = new EndpointConfig(NormalizeRootUrl(baseUrl), NormalizeApiKey(apiKey));
         _ownsHttpClient = httpClient is null;
-        _httpClient = httpClient ?? new HttpClient
-        {
-            Timeout = timeout ?? TimeSpan.FromMinutes(5)
-        };
+        _httpClient = httpClient ?? GlacierAgentHttpClientFactory.CreateClient(timeout ?? TimeSpan.FromMinutes(5));
     }
 
     public void UpdateEndpoint(string baseUrl, string? apiKey = null)

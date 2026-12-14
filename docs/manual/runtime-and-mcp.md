@@ -31,10 +31,35 @@ Tool invocation supports both structured JSON (`{"tool":"...","arguments":{...}}
 
 ---
 
-## 3. LLM Services, Tool-Call Parsing & Sessions
+## 3. LLM Services, Multimodal Tools & Sessions
 
-- **`OpenAiService` & `GeminiService`:** Implement `ILlmService` (`GenerateContentAsync`, `StreamGenerateContentAsync`) over `LlmRequest`, `LlmContent`, `LlmPart`, `LlmFunctionCall`, and `LlmFunctionResponse`.
+- **`OpenAiService`, `StrixTeamClient` & `GeminiService`:** Implement `ILlmService` (`GenerateContentAsync`, `StreamGenerateContentAsync`) over `LlmRequest`, `LlmContent`, `LlmPart`, `LlmInlineData`, `LlmFunctionCall`, and `LlmFunctionResponse`.
+  - `LlmPart.InlineData` carries Base64-encoded binary payloads (`LlmInlineData(mimeType, rawBytes)` / `DecodeBytes()`) for images, audio, video, or documents under source-generated `AdkJsonContext`, with `LlmContent.UserWithInlineData(text, mimeType, rawBytes)` as the shorthand builder. Plain text parts omit `inlineData` on the wire.
   - `OpenAiService` integrates internal `QwenToolCallXmlParser` and `StreamingToolCallContentFilter` to strip leading `</think>` prefixes, buffer partial `<tool_call>` prefixes across streamed chunks, extract Qwen4 `<function=...><parameter=...>...</parameter></function>` XML calls or Qwen3 JSON fallback calls, and replace unpaired UTF-16 `\uD800..\uDFFF` escapes with `\ufffd` while keeping valid surrogate pairs intact.
+  - When callers do not supply a custom `HttpClient`, both `OpenAiService` (including local NPU discovery probes) and `StrixTeamClient` construct their transport through `GlacierAgentHttpClientFactory`. Its `LocalBypassWebProxy` routes public endpoints through the configured system/environment proxy while bypassing `HTTP_PROXY` for loopback (`localhost`, `127.0.0.1`, `::1`), `.local` mDNS hosts, and private RFC1918 / link-local / IPv6 ULA LAN addresses (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7`, `fe80::/10`).
+- **`LocalMediaToolSuite` (`Glacier.Agent.Tools`):** Zero-new-dependency Native AOT tool suite connecting agents to any local or remote OpenAI-compatible multimodal server (such as `Glacier.Serve`) with automatic loopback proxy bypass (`LocalMediaToolSuite.IsLoopbackUri`). Exposes four `ITool` instances via `AllTools` (and named properties):
+  - `generate_image` (`POST /v1/images/generations`, `GenerateImageToolArgs`)
+  - `speak_text` (`POST /v1/audio/speech`, `SpeakTextToolArgs`)
+  - `transcribe_audio` (`POST /v1/audio/transcriptions`, `TranscribeAudioToolArgs`)
+  - `embed_media` (`POST /v1/embeddings`, `EmbedMediaToolArgs`)
+
+```csharp
+using Glacier.Agent.Tools;
+
+using var mediaTools = new LocalMediaToolSuite(new LocalMediaToolOptions
+{
+    BaseUrl = "http://127.0.0.1:8080",
+    DefaultImageModel = "flux-schnell",
+    DefaultTtsModel = "kitten-tts",
+    DefaultSttModel = "whisper-1",
+    DefaultEmbeddingModel = "embeddinggemma-2"
+});
+
+// Register all four ITool instances (generate_image, speak_text, transcribe_audio, embed_media)
+// All request/response DTOs serialize via source-generated AdkJsonContext.
+string ttsJson = await mediaTools.SpeakText.ExecuteAsync("""{"input":"Hello from Glacier","voice":"af_heart"}""");
+```
+
 - **`ConsultArchitectTool` (`Glacier.Agent.Tools`):** Implements `ITool` and `IAgentTool` for bounded escalation to a remote architect `ILlmService`. Configure via `ConsultArchitectOptions` (`Model`, `StaticSystemPrefix`, `Timeout`, `CircuitBreakerFailureThreshold`, `CircuitBreakerCooldown`, `RequireEscalationTrigger`, `EscalationPredicate`, `MinConsecutiveFailuresForDebuggingEscalation`). Returns Native AOT-serialized `ConsultArchitectResult` (`Status` in `"ok"`, `"skipped"`, `"circuit_open"`, `"timeout"`, `"error"`).
 - **`LlmServiceChatModel`:** Adapts `ILlmService` into `IAgentChatModel` for `AgentExecutionEngine`.
 - **`FileSessionProvider` & `MemorySessionProvider`:** Implement `ISessionProvider` (`GetHistoryAsync`, `SaveMessageAsync`). `FileSessionProvider` persists JSON transcripts atomically using `SemaphoreSlim` locking and source-generated `AdkJsonContext`.

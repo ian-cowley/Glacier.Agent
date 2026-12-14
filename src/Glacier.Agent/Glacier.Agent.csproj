@@ -12,8 +12,8 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageId>Glacier.Agent</PackageId>
-    <Version>1.10.0</Version>
-    <PackageReleaseNotes>v1.10.0: Added MOAT 5-agent HardwareGatedMigrationPipeline, pluggable hardware validation gates (SandboxCompileGate, TargetArchitectureGate, NumericalParityGate, MinimalDiffHygieneGate, CompositeHardwareGateHook), compounding IMoatSkillStore/MoatLessonExtractor, and full AdkJsonContext Native AOT support.</PackageReleaseNotes>
+    <Version>1.11.0</Version>
+    <PackageReleaseNotes>v1.11.0: Added Native AOT multimodal LlmInlineData/LlmPart.InlineData and LlmContent.UserWithInlineData, LocalMediaToolSuite (generate_image, speak_text, transcribe_audio, embed_media) for OpenAI-compatible media servers, and GlacierAgentHttpClientFactory loopback/LAN HTTP_PROXY bypass across OpenAiService and StrixTeamClient.</PackageReleaseNotes>
     <Authors>Ian Cowley</Authors>
     <Company>Glacier High-Performance Ecosystem</Company>
     <Description>Pure C# .NET 10 Autonomous Agent Runtime, compressed SIMD Radix Trie Tokenizer, Native AOT Branchless CLI, trained IVF-PQ / thread-safe HNSW Vector Index, and source-generated MCP Event Bus.</Description>
