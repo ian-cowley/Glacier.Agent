@@ -39,13 +39,39 @@ internal static unsafe partial class WindowsNativeMethods
     internal const uint EXTENDED_STARTUPINFO_PRESENT = 0x00080000u;
     internal const uint CREATE_NO_WINDOW = 0x08000000u;
 
+    internal const uint READ_CONTROL = 0x00020000u;
     internal const uint WRITE_DAC = 0x00040000u;
     internal const uint DACL_SECURITY_INFORMATION = 0x00000004u;
+    internal const int SE_FILE_OBJECT = 1;
     internal const uint FILE_SHARE_READ = 0x00000001u;
     internal const uint FILE_SHARE_WRITE = 0x00000002u;
     internal const uint FILE_SHARE_DELETE = 0x00000004u;
     internal const uint OPEN_EXISTING = 3u;
+    internal const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000u;
     internal const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000u;
+    internal const uint FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400u;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct FILETIME
+    {
+        public uint dwLowDateTime;
+        public uint dwHighDateTime;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct BY_HANDLE_FILE_INFORMATION
+    {
+        public uint dwFileAttributes;
+        public FILETIME ftCreationTime;
+        public FILETIME ftLastAccessTime;
+        public FILETIME ftLastWriteTime;
+        public uint dwVolumeSerialNumber;
+        public uint nFileSizeHigh;
+        public uint nFileSizeLow;
+        public uint nNumberOfLinks;
+        public uint nFileIndexHigh;
+        public uint nFileIndexLow;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct SECURITY_CAPABILITIES
@@ -253,6 +279,23 @@ internal static unsafe partial class WindowsNativeMethods
         out nint ppSidAppContainerSid);
 
     [LibraryImport("userenv.dll", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial int DeleteAppContainerProfile(string pszAppContainerName);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool CloseWindowStation(nint hWinSta);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool CloseDesktop(nint hDesktop);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool GetFileInformationByHandle(
+        nint hFile,
+        out BY_HANDLE_FILE_INFORMATION lpFileInformation);
+
+    [LibraryImport("userenv.dll", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial int DeriveAppContainerSidFromAppContainerName(
         string pszAppContainerName,
         out nint ppsidAppContainerSid);
@@ -337,4 +380,36 @@ internal static unsafe partial class WindowsNativeMethods
         nint handle,
         uint securityInformation,
         byte* pSecurityDescriptor);
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool GetSecurityDescriptorDacl(
+        byte* pSecurityDescriptor,
+        [MarshalAs(UnmanagedType.Bool)] out bool lpbDaclPresent,
+        out nint pDacl,
+        [MarshalAs(UnmanagedType.Bool)] out bool lpbDaclDefaulted);
+
+    [LibraryImport("advapi32.dll")]
+    internal static partial uint SetSecurityInfo(
+        nint handle,
+        int objectType,
+        uint securityInfo,
+        nint psidOwner,
+        nint psidGroup,
+        nint pDacl,
+        nint pSacl);
+
+    [LibraryImport("advapi32.dll")]
+    internal static partial uint GetSecurityInfo(
+        nint handle,
+        int objectType,
+        uint securityInfo,
+        nint ppsidOwner,
+        nint ppsidGroup,
+        out nint ppDacl,
+        nint ppSacl,
+        out nint ppSecurityDescriptor);
+
+    [LibraryImport("advapi32.dll")]
+    internal static partial uint GetSecurityDescriptorLength(nint pSecurityDescriptor);
 }

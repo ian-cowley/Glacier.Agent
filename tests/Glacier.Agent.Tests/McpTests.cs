@@ -149,6 +149,36 @@ public sealed class McpTests
         Assert.All(results, r => Assert.False(r.IsError));
     }
 
+    [Fact]
+    public async Task McpClient_ListenLoop_SurvivesMalformedLineAndIncompleteErrorObject()
+    {
+        var (clientTransport, serverTransport) = InMemoryMcpTransport.CreateConnectedPair();
+        await using var client = new McpClient(clientTransport);
+        client.Start();
+
+        // Send malformed JSON and a non-object JSON value before any request.
+        await serverTransport.SendMessageAsync("{not valid json");
+        await serverTransport.SendMessageAsync("42");
+
+        // Start request #1 whose server response omits error.code and error.message.
+        Task<bool> ping1 = client.PingAsync().AsTask();
+        await foreach (string _ in serverTransport.ReadMessagesAsync())
+        {
+            await serverTransport.SendMessageAsync("""{"jsonrpc":"2.0","id":1,"error":{"foo":"bar"}}""");
+            break;
+        }
+        Assert.False(await ping1);
+
+        // Reader loop must still be alive for request #2.
+        Task<bool> ping2 = client.PingAsync().AsTask();
+        await foreach (string _ in serverTransport.ReadMessagesAsync())
+        {
+            await serverTransport.SendMessageAsync("""{"jsonrpc":"2.0","id":2,"result":{}}""");
+            break;
+        }
+        Assert.True(await ping2);
+    }
+
     private sealed class StubAgentTool(string name, string schema) : IAgentTool
     {
         public string Name => name;

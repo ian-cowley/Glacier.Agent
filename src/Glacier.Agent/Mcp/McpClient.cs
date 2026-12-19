@@ -41,28 +41,57 @@ public sealed class McpClient : IAsyncDisposable, IDisposable
         {
             await foreach (string line in _transport.ReadMessagesAsync(ct).ConfigureAwait(false))
             {
-                using var doc = JsonDocument.Parse(line);
-                JsonElement root = doc.RootElement.Clone();
-
-                if (root.TryGetProperty("id", out JsonElement idElem) && idElem.TryGetInt64(out long id))
+                if (string.IsNullOrWhiteSpace(line))
                 {
-                    if (_pendingRequests.TryRemove(id, out var tcs))
+                    continue;
+                }
+
+                TaskCompletionSource<JsonElement>? pendingTcs = null;
+                try
+                {
+                    using var doc = JsonDocument.Parse(line);
+                    JsonElement root = doc.RootElement.Clone();
+                    if (root.ValueKind != JsonValueKind.Object)
                     {
-                        if (root.TryGetProperty("error", out JsonElement errorElem))
+                        continue;
+                    }
+
+                    if (root.TryGetProperty("id", out JsonElement idElem) && idElem.TryGetInt64(out long id))
+                    {
+                        if (_pendingRequests.TryRemove(id, out var tcs))
                         {
-                            int code = errorElem.GetProperty("code").GetInt32();
-                            string msg = errorElem.GetProperty("message").GetString() ?? "Unknown error";
-                            tcs.TrySetException(new McpRpcException(code, msg));
-                        }
-                        else if (root.TryGetProperty("result", out JsonElement resultElem))
-                        {
-                            tcs.TrySetResult(resultElem);
-                        }
-                        else
-                        {
-                            tcs.TrySetResult(root);
+                            pendingTcs = tcs;
+                            if (root.TryGetProperty("error", out JsonElement errorElem))
+                            {
+                                int code = -32000;
+                                string msg = "Unknown error";
+                                if (errorElem.ValueKind == JsonValueKind.Object)
+                                {
+                                    if (errorElem.TryGetProperty("code", out JsonElement codeElem) && codeElem.TryGetInt32(out int parsedCode))
+                                    {
+                                        code = parsedCode;
+                                    }
+                                    if (errorElem.TryGetProperty("message", out JsonElement msgElem) && msgElem.ValueKind == JsonValueKind.String)
+                                    {
+                                        msg = msgElem.GetString() ?? "Unknown error";
+                                    }
+                                }
+                                tcs.TrySetException(new McpRpcException(code, msg));
+                            }
+                            else if (root.TryGetProperty("result", out JsonElement resultElem))
+                            {
+                                tcs.TrySetResult(resultElem);
+                            }
+                            else
+                            {
+                                tcs.TrySetResult(root);
+                            }
                         }
                     }
+                }
+                catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+                {
+                    pendingTcs?.TrySetException(new McpRpcException(-32700, $"Malformed JSON-RPC response: {ex.Message}"));
                 }
             }
         }
@@ -115,7 +144,14 @@ public sealed class McpClient : IAsyncDisposable, IDisposable
             throw;
         }
 
-        using (ct.Register(static state => ((TaskCompletionSource<JsonElement>)state!).TrySetCanceled(), tcs))
+        using (ct.Register(
+            static state =>
+            {
+                var (dict, reqId, pendingTcs, token) = ((ConcurrentDictionary<long, TaskCompletionSource<JsonElement>>, long, TaskCompletionSource<JsonElement>, CancellationToken))state!;
+                dict.TryRemove(reqId, out _);
+                pendingTcs.TrySetCanceled(token);
+            },
+            (_pendingRequests, id, tcs, ct)))
         {
             return await tcs.Task.ConfigureAwait(false);
         }
