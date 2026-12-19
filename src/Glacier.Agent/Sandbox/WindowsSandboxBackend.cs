@@ -111,10 +111,8 @@ internal static class WindowsSandboxBackend
         }
     }
 
-    private const string AppContainerProfileName = "Glacier.Agent.Sandbox.NoNet";
     private const int HResultErrorAlreadyExists = unchecked((int)0x800700B7);
-    private static readonly Lock s_appContainerInitLock = new();
-    private static AppContainerEnvironment? s_appContainerEnv;
+    private static readonly Lock s_winStaSwitchLock = new();
 
     private static readonly string[] s_safeEnvironmentAllowlist =
     [
@@ -145,102 +143,103 @@ internal static class WindowsSandboxBackend
         "DOTNET_ROOT(x86)"
     ];
 
-    private static unsafe AppContainerEnvironment GetOrCreateAppContainerEnvironment()
+    private static unsafe AppContainerEnvironment CreateAppContainerEnvironment()
     {
-        AppContainerEnvironment? existing = Volatile.Read(ref s_appContainerEnv);
-        if (existing != null)
+        string profileName = $"Glacier.Agent.Sandbox.{Guid.NewGuid():N}";
+        int hr = WindowsNativeMethods.CreateAppContainerProfile(
+            profileName,
+            "Glacier Agent Sandbox",
+            "Network-isolated per-run Low-IL AppContainer sandbox",
+            0,
+            0,
+            out nint pSid);
+        if (hr == HResultErrorAlreadyExists)
         {
-            return existing;
+            hr = WindowsNativeMethods.DeriveAppContainerSidFromAppContainerName(profileName, out pSid);
+        }
+        if (hr < 0 || pSid == 0)
+        {
+            Marshal.ThrowExceptionForHR(hr < 0 ? hr : unchecked((int)0x80004005));
         }
 
-        lock (s_appContainerInitLock)
+        bool ownershipTransferred = false;
+        nint pSidStr = 0;
+        nint pSd = 0;
+        nint hWinSta = 0;
+        nint hDesktop = 0;
+        try
         {
-            if (s_appContainerEnv != null)
+            if (!WindowsNativeMethods.ConvertSidToStringSidW(pSid, out pSidStr) || pSidStr == 0)
             {
-                return s_appContainerEnv;
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "ConvertSidToStringSidW failed for AppContainer SID.");
             }
 
-            int hr = WindowsNativeMethods.CreateAppContainerProfile(
-                AppContainerProfileName,
-                "Glacier Agent Sandbox",
-                "Network-isolated Low-IL AppContainer sandbox",
+            string sidStr = Marshal.PtrToStringUni(pSidStr)
+                ?? throw new Win32Exception("ConvertSidToStringSidW returned null.");
+
+            string? ownerSid = null;
+            using (var identity = WindowsIdentity.GetCurrent())
+            {
+                ownerSid = identity.User?.Value;
+            }
+
+            // Omit IU (Interactive Users) so other interactive processes cannot access this sandbox's WindowStation/Desktop.
+            string sddl = string.IsNullOrEmpty(ownerSid)
+                ? $"D:(A;;GA;;;{sidStr})(A;;GA;;;BA)(A;;GA;;;SY)S:(ML;;NW;;;LW)"
+                : $"D:(A;;GA;;;{sidStr})(A;;GA;;;{ownerSid})(A;;GA;;;BA)(A;;GA;;;SY)S:(ML;;NW;;;LW)";
+
+            if (!WindowsNativeMethods.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    sddl,
+                    WindowsNativeMethods.SDDL_REVISION_1,
+                    out pSd,
+                    0) || pSd == 0)
+            {
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "ConvertStringSecurityDescriptorToSecurityDescriptorW failed.");
+            }
+
+            var sa = new WindowsNativeMethods.SECURITY_ATTRIBUTES
+            {
+                nLength = (uint)sizeof(WindowsNativeMethods.SECURITY_ATTRIBUTES),
+                lpSecurityDescriptor = pSd,
+                bInheritHandle = 0
+            };
+
+            const string desktopName = "GlacierSandboxDesktop";
+
+            hWinSta = WindowsNativeMethods.CreateWindowStationW(
+                null,
                 0,
-                0,
-                out nint pSid);
-            if (hr == HResultErrorAlreadyExists)
+                WindowsNativeMethods.WINSTA_ALL_ACCESS_FULL,
+                &sa);
+            if (hWinSta == 0)
             {
-                hr = WindowsNativeMethods.DeriveAppContainerSidFromAppContainerName(AppContainerProfileName, out pSid);
-            }
-            if (hr < 0 || pSid == 0)
-            {
-                Marshal.ThrowExceptionForHR(hr < 0 ? hr : unchecked((int)0x80004005));
+                int err = Marshal.GetLastPInvokeError();
+                throw new Win32Exception(err, $"CreateWindowStationW failed for isolated AppContainer WindowStation (err={err}).");
             }
 
-            bool sidTransferred = false;
-            nint pSidStr = 0;
-            nint pSd = 0;
-            try
+            char* nameBuf = stackalloc char[256];
+            if (!WindowsNativeMethods.GetUserObjectInformationW(
+                    hWinSta,
+                    WindowsNativeMethods.UOI_NAME,
+                    nameBuf,
+                    256u * sizeof(char),
+                    out uint neededBytes) || neededBytes < sizeof(char))
             {
-                if (!WindowsNativeMethods.ConvertSidToStringSidW(pSid, out pSidStr) || pSidStr == 0)
-                {
-                    throw new Win32Exception(Marshal.GetLastPInvokeError(), "ConvertSidToStringSidW failed for AppContainer SID.");
-                }
+                int err = Marshal.GetLastPInvokeError();
+                throw new Win32Exception(err, $"GetUserObjectInformationW(UOI_NAME) failed (err={err}).");
+            }
 
-                string sidStr = Marshal.PtrToStringUni(pSidStr)
-                    ?? throw new Win32Exception("ConvertSidToStringSidW returned null.");
-                string sddl = $"D:(A;;GA;;;{sidStr})(A;;GA;;;IU)(A;;GA;;;BA)(A;;GA;;;SY)S:(ML;;NW;;;LW)";
+            int nameChars = (int)(neededBytes / sizeof(char));
+            string winStaName = new string(nameBuf, 0, nameChars).TrimEnd('\0');
 
-                if (!WindowsNativeMethods.ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                        sddl,
-                        WindowsNativeMethods.SDDL_REVISION_1,
-                        out pSd,
-                        0) || pSd == 0)
-                {
-                    throw new Win32Exception(Marshal.GetLastPInvokeError(), "ConvertStringSecurityDescriptorToSecurityDescriptorW failed.");
-                }
-
-                var sa = new WindowsNativeMethods.SECURITY_ATTRIBUTES
-                {
-                    nLength = (uint)sizeof(WindowsNativeMethods.SECURITY_ATTRIBUTES),
-                    lpSecurityDescriptor = pSd,
-                    bInheritHandle = 0
-                };
-
-                const string desktopName = "GlacierSandboxDesktop";
-
-                nint hWinSta = WindowsNativeMethods.CreateWindowStationW(
-                    null,
-                    0,
-                    WindowsNativeMethods.WINSTA_ALL_ACCESS_FULL,
-                    &sa);
-                if (hWinSta == 0)
-                {
-                    int err = Marshal.GetLastPInvokeError();
-                    throw new Win32Exception(err, $"CreateWindowStationW failed for isolated AppContainer WindowStation (err={err}).");
-                }
-
-                char* nameBuf = stackalloc char[256];
-                if (!WindowsNativeMethods.GetUserObjectInformationW(
-                        hWinSta,
-                        WindowsNativeMethods.UOI_NAME,
-                        nameBuf,
-                        256u * sizeof(char),
-                        out uint neededBytes) || neededBytes < sizeof(char))
-                {
-                    int err = Marshal.GetLastPInvokeError();
-                    throw new Win32Exception(err, $"GetUserObjectInformationW(UOI_NAME) failed (err={err}).");
-                }
-
-                int nameChars = (int)(neededBytes / sizeof(char));
-                string winStaName = new string(nameBuf, 0, nameChars).TrimEnd('\0');
-
+            lock (s_winStaSwitchLock)
+            {
                 nint hOrigWinSta = WindowsNativeMethods.GetProcessWindowStation();
                 if (!WindowsNativeMethods.SetProcessWindowStation(hWinSta))
                 {
                     throw new Win32Exception(Marshal.GetLastPInvokeError(), "SetProcessWindowStation failed.");
                 }
 
-                nint hDesktop;
                 try
                 {
                     hDesktop = WindowsNativeMethods.CreateDesktopW(
@@ -262,32 +261,43 @@ internal static class WindowsSandboxBackend
                         _ = WindowsNativeMethods.SetProcessWindowStation(hOrigWinSta);
                     }
                 }
-
-                char[] desktopPathChars = $"{winStaName}\\{desktopName}\0".ToCharArray();
-                uint sidLen = WindowsNativeMethods.GetLengthSid(pSid);
-                byte[] sidBytes = new byte[sidLen];
-                Marshal.Copy(pSid, sidBytes, 0, (int)sidLen);
-                var acSecurityIdentifier = new SecurityIdentifier(sidBytes, 0);
-
-                var created = new AppContainerEnvironment(pSid, acSecurityIdentifier, hWinSta, hDesktop, desktopPathChars);
-                sidTransferred = true;
-                Volatile.Write(ref s_appContainerEnv, created);
-                return created;
             }
-            finally
+
+            char[] desktopPathChars = $"{winStaName}\\{desktopName}\0".ToCharArray();
+            uint sidLen = WindowsNativeMethods.GetLengthSid(pSid);
+            byte[] sidBytes = new byte[sidLen];
+            Marshal.Copy(pSid, sidBytes, 0, (int)sidLen);
+            var acSecurityIdentifier = new SecurityIdentifier(sidBytes, 0);
+
+            var created = new AppContainerEnvironment(profileName, pSid, acSecurityIdentifier, hWinSta, hDesktop, desktopPathChars);
+            ownershipTransferred = true;
+            return created;
+        }
+        finally
+        {
+            if (pSidStr != 0)
             {
-                if (pSidStr != 0)
+                _ = WindowsNativeMethods.LocalFree(pSidStr);
+            }
+            if (pSd != 0)
+            {
+                _ = WindowsNativeMethods.LocalFree(pSd);
+            }
+            if (!ownershipTransferred)
+            {
+                if (hDesktop != 0)
                 {
-                    _ = WindowsNativeMethods.LocalFree(pSidStr);
+                    _ = WindowsNativeMethods.CloseDesktop(hDesktop);
                 }
-                if (pSd != 0)
+                if (hWinSta != 0)
                 {
-                    _ = WindowsNativeMethods.LocalFree(pSd);
+                    _ = WindowsNativeMethods.CloseWindowStation(hWinSta);
                 }
-                if (!sidTransferred && pSid != 0)
+                if (pSid != 0)
                 {
                     _ = WindowsNativeMethods.FreeSid(pSid);
                 }
+                _ = WindowsNativeMethods.DeleteAppContainerProfile(profileName);
             }
         }
     }
@@ -297,14 +307,14 @@ internal static class WindowsSandboxBackend
         var startupSw = Stopwatch.StartNew();
 
         bool useAppContainer = !options.AllowNetwork;
-        AppContainerEnvironment? appContainerEnv = useAppContainer ? GetOrCreateAppContainerEnvironment() : null;
+        AppContainerEnvironment? appContainerEnv = useAppContainer ? CreateAppContainerEnvironment() : null;
         string isolationMechanism = useAppContainer
             ? "WindowsJobObject+AppContainer+LowIL"
             : "WindowsJobObject+RestrictedToken";
 
         string resolvedExe = ResolveExecutablePath(options.ExecutablePath, options.EnvironmentVariables);
         AppContainerAclScope? aclScope = null;
-        bool transferredAclScope = false;
+        bool transferredState = false;
 
         nint hProcToken = 0;
         nint hRestrictedToken = 0;
@@ -571,11 +581,12 @@ internal static class WindowsSandboxBackend
                 SafeRErr = safeRErr,
                 SafeWIn = safeWIn,
                 AclScope = aclScope,
+                AppContainerEnv = appContainerEnv,
                 StartupLatency = startupLatency,
                 IsolationMechanism = isolationMechanism
             };
 
-            transferredAclScope = true;
+            transferredState = true;
             hJob = 0;
             hProcess = 0;
             safeROut = null;
@@ -585,9 +596,10 @@ internal static class WindowsSandboxBackend
         }
         finally
         {
-            if (!transferredAclScope)
+            if (!transferredState)
             {
                 aclScope?.Dispose();
+                appContainerEnv?.Dispose();
             }
             CloseIfValid(ref wOut);
             CloseIfValid(ref wErr);
@@ -718,12 +730,22 @@ internal static class WindowsSandboxBackend
 
     internal static char[] BuildCommandLine(string executablePath, IReadOnlyList<string> arguments)
     {
+        if (executablePath.Contains('\0'))
+        {
+            throw new ArgumentException("Executable path must not contain NUL characters.", nameof(executablePath));
+        }
+
         var sb = new StringBuilder();
         AppendEscapedArgument(sb, executablePath);
         for (int i = 0; i < arguments.Count; i++)
         {
+            string arg = arguments[i] ?? string.Empty;
+            if (arg.Contains('\0'))
+            {
+                throw new ArgumentException($"Argument at index {i} must not contain NUL characters.", nameof(arguments));
+            }
             sb.Append(' ');
-            AppendEscapedArgument(sb, arguments[i] ?? string.Empty);
+            AppendEscapedArgument(sb, arg);
         }
         sb.Append('\0');
 
@@ -863,6 +885,14 @@ internal static class WindowsSandboxBackend
         var sb = new StringBuilder();
         foreach (KeyValuePair<string, string> kvp in merged)
         {
+            if (kvp.Key.Contains('=') || kvp.Key.Contains('\0'))
+            {
+                throw new ArgumentException($"Environment variable key '{kvp.Key}' must not contain '=' or NUL characters.", nameof(overrides));
+            }
+            if (kvp.Value.Contains('\0'))
+            {
+                throw new ArgumentException($"Environment variable value for '{kvp.Key}' must not contain NUL characters.", nameof(overrides));
+            }
             sb.Append(kvp.Key).Append('=').Append(kvp.Value).Append('\0');
         }
         if (sb.Length == 0)
@@ -948,26 +978,54 @@ internal static class WindowsSandboxBackend
         }
     }
 
-    private sealed class AppContainerEnvironment
+    private sealed class AppContainerEnvironment : IDisposable
     {
-        public readonly nint AppContainerSid;
+        public readonly string ProfileName;
+        public nint AppContainerSid;
         public readonly SecurityIdentifier SecurityIdentifier;
-        public readonly nint WindowStationHandle;
-        public readonly nint DesktopHandle;
+        public nint WindowStationHandle;
+        public nint DesktopHandle;
         public readonly char[] DesktopPathChars;
+        private int _disposed;
 
         public AppContainerEnvironment(
+            string profileName,
             nint appContainerSid,
             SecurityIdentifier securityIdentifier,
             nint windowStationHandle,
             nint desktopHandle,
             char[] desktopPathChars)
         {
+            ProfileName = profileName;
             AppContainerSid = appContainerSid;
             SecurityIdentifier = securityIdentifier;
             WindowStationHandle = windowStationHandle;
             DesktopHandle = desktopHandle;
             DesktopPathChars = desktopPathChars;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+            if (DesktopHandle != 0)
+            {
+                _ = WindowsNativeMethods.CloseDesktop(DesktopHandle);
+                DesktopHandle = 0;
+            }
+            if (WindowStationHandle != 0)
+            {
+                _ = WindowsNativeMethods.CloseWindowStation(WindowStationHandle);
+                WindowStationHandle = 0;
+            }
+            if (AppContainerSid != 0)
+            {
+                _ = WindowsNativeMethods.FreeSid(AppContainerSid);
+                AppContainerSid = 0;
+            }
+            _ = WindowsNativeMethods.DeleteAppContainerProfile(ProfileName);
         }
     }
 
@@ -980,7 +1038,7 @@ internal static class WindowsSandboxBackend
             Write = 2
         }
 
-        private readonly record struct AclKey(string NormalizedPath, bool InheritSubtree);
+        private readonly record struct AclKey(string SidValue, string NormalizedPath, bool InheritSubtree);
 
         private sealed class AclRefEntry
         {
@@ -1266,7 +1324,7 @@ internal static class WindowsSandboxBackend
             }
 
             bool effectiveInherit = isDir && inheritSubtree;
-            var key = new AclKey(fullPath.ToUpperInvariant(), effectiveInherit);
+            var key = new AclKey(_sid.Value, fullPath.ToUpperInvariant(), effectiveInherit);
 
             // Avoid duplicate acquisition for the same path+inheritance+mode within the same launch scope.
             for (int i = 0; i < _acquired.Count; i++)
@@ -1300,39 +1358,60 @@ internal static class WindowsSandboxBackend
                     {
                         try
                         {
-                            if (isDir)
+                            nint hTarget = OpenHandleRejectingReparsePoint(fullPath, isDir);
+                            if (hTarget == 0)
                             {
-                                var di = new DirectoryInfo(fullPath);
-                                DirectorySecurity sec = di.GetAccessControl();
-                                FileSystemAccessRule rule = BuildDirectoryRule(_sid, desired, effectiveInherit);
-                                if (!AlreadyHasExplicitRule(sec, _sid, rule.FileSystemRights, rule.InheritanceFlags))
+                                return;
+                            }
+
+                            try
+                            {
+                                if (isDir)
                                 {
-                                    sec.AddAccessRule(rule);
-                                    if (!effectiveInherit)
+                                    DirectorySecurity? sec = TryGetDirectoryDaclFromHandle(hTarget);
+                                    if (sec == null)
                                     {
-                                        if (TrySetNonPropagatingDacl(fullPath, sec))
+                                        return;
+                                    }
+                                    FileSystemAccessRule rule = BuildDirectoryRule(_sid, desired, effectiveInherit);
+                                    if (!AlreadyHasExplicitRule(sec, _sid, rule.FileSystemRights, rule.InheritanceFlags))
+                                    {
+                                        sec.AddAccessRule(rule);
+                                        if (TrySetDaclOnHandle(hTarget, sec, propagateToChildren: effectiveInherit))
                                         {
                                             entry.AppliedMode = desired;
                                         }
                                     }
                                     else
                                     {
-                                        di.SetAccessControl(sec);
+                                        entry.AppliedMode = desired;
+                                    }
+                                }
+                                else
+                                {
+                                    FileSecurity? sec = TryGetFileDaclFromHandle(hTarget);
+                                    if (sec == null)
+                                    {
+                                        return;
+                                    }
+                                    FileSystemAccessRule rule = BuildFileRule(_sid, desired);
+                                    if (!AlreadyHasExplicitRule(sec, _sid, rule.FileSystemRights, InheritanceFlags.None))
+                                    {
+                                        sec.AddAccessRule(rule);
+                                        if (TrySetDaclOnHandle(hTarget, sec, propagateToChildren: false))
+                                        {
+                                            entry.AppliedMode = desired;
+                                        }
+                                    }
+                                    else
+                                    {
                                         entry.AppliedMode = desired;
                                     }
                                 }
                             }
-                            else
+                            finally
                             {
-                                var fi = new FileInfo(fullPath);
-                                FileSecurity sec = fi.GetAccessControl();
-                                FileSystemAccessRule rule = BuildFileRule(_sid, desired);
-                                if (!AlreadyHasExplicitRule(sec, _sid, rule.FileSystemRights, InheritanceFlags.None))
-                                {
-                                    sec.AddAccessRule(rule);
-                                    fi.SetAccessControl(sec);
-                                    entry.AppliedMode = desired;
-                                }
+                                _ = WindowsNativeMethods.CloseHandle(hTarget);
                             }
                         }
                         catch (UnauthorizedAccessException)
@@ -1376,42 +1455,50 @@ internal static class WindowsSandboxBackend
                     {
                         try
                         {
-                            if (isDir && Directory.Exists(key.NormalizedPath))
+                            nint hTarget = OpenHandleRejectingReparsePoint(key.NormalizedPath, isDir);
+                            if (hTarget != 0)
                             {
-                                var di = new DirectoryInfo(key.NormalizedPath);
-                                DirectorySecurity sec = di.GetAccessControl();
-                                FileSystemAccessRule oldRule = BuildDirectoryRule(_sid, applied, key.InheritSubtree);
-                                sec.RemoveAccessRuleSpecific(oldRule);
-
-                                if (desiredOpt is AclAccessMode desired)
+                                try
                                 {
-                                    FileSystemAccessRule newRule = BuildDirectoryRule(_sid, desired, key.InheritSubtree);
-                                    sec.AddAccessRule(newRule);
-                                }
+                                    if (isDir)
+                                    {
+                                        DirectorySecurity? sec = TryGetDirectoryDaclFromHandle(hTarget);
+                                        if (sec != null)
+                                        {
+                                            FileSystemAccessRule oldRule = BuildDirectoryRule(_sid, applied, key.InheritSubtree);
+                                            sec.RemoveAccessRuleSpecific(oldRule);
 
-                                if (!key.InheritSubtree)
-                                {
-                                    _ = TrySetNonPropagatingDacl(key.NormalizedPath, sec);
-                                }
-                                else
-                                {
-                                    di.SetAccessControl(sec);
-                                }
-                            }
-                            else if (!isDir && File.Exists(key.NormalizedPath))
-                            {
-                                var fi = new FileInfo(key.NormalizedPath);
-                                FileSecurity sec = fi.GetAccessControl();
-                                FileSystemAccessRule oldRule = BuildFileRule(_sid, applied);
-                                sec.RemoveAccessRuleSpecific(oldRule);
+                                            if (desiredOpt is AclAccessMode desired)
+                                            {
+                                                FileSystemAccessRule newRule = BuildDirectoryRule(_sid, desired, key.InheritSubtree);
+                                                sec.AddAccessRule(newRule);
+                                            }
 
-                                if (desiredOpt is AclAccessMode desired)
-                                {
-                                    FileSystemAccessRule newRule = BuildFileRule(_sid, desired);
-                                    sec.AddAccessRule(newRule);
-                                }
+                                            _ = TrySetDaclOnHandle(hTarget, sec, propagateToChildren: key.InheritSubtree);
+                                        }
+                                    }
+                                    else
+                                    {
+                                        FileSecurity? sec = TryGetFileDaclFromHandle(hTarget);
+                                        if (sec != null)
+                                        {
+                                            FileSystemAccessRule oldRule = BuildFileRule(_sid, applied);
+                                            sec.RemoveAccessRuleSpecific(oldRule);
 
-                                fi.SetAccessControl(sec);
+                                            if (desiredOpt is AclAccessMode desired)
+                                            {
+                                                FileSystemAccessRule newRule = BuildFileRule(_sid, desired);
+                                                sec.AddAccessRule(newRule);
+                                            }
+
+                                            _ = TrySetDaclOnHandle(hTarget, sec, propagateToChildren: false);
+                                        }
+                                    }
+                                }
+                                finally
+                                {
+                                    _ = WindowsNativeMethods.CloseHandle(hTarget);
+                                }
                             }
                         }
                         catch (UnauthorizedAccessException)
@@ -1464,35 +1551,122 @@ internal static class WindowsSandboxBackend
             return new FileSystemAccessRule(sid, rights, InheritanceFlags.None, PropagationFlags.None, AccessControlType.Allow);
         }
 
-        private static unsafe bool TrySetNonPropagatingDacl(string directoryPath, DirectorySecurity sec)
+        private static byte[]? TryReadDaclBytesFromHandle(nint handle)
         {
-            nint hDir = WindowsNativeMethods.CreateFileW(
-                directoryPath,
-                WindowsNativeMethods.WRITE_DAC,
-                WindowsNativeMethods.FILE_SHARE_READ | WindowsNativeMethods.FILE_SHARE_WRITE | WindowsNativeMethods.FILE_SHARE_DELETE,
+            uint status = WindowsNativeMethods.GetSecurityInfo(
+                handle,
+                WindowsNativeMethods.SE_FILE_OBJECT,
+                WindowsNativeMethods.DACL_SECURITY_INFORMATION,
                 0,
-                WindowsNativeMethods.OPEN_EXISTING,
-                WindowsNativeMethods.FILE_FLAG_BACKUP_SEMANTICS,
-                0);
-            if (hDir == 0 || hDir == -1)
+                0,
+                out _,
+                0,
+                out nint pSd);
+            if (status != 0 || pSd == 0)
             {
-                return false;
+                return null;
             }
 
             try
             {
-                byte[] sdBytes = sec.GetSecurityDescriptorBinaryForm();
-                fixed (byte* pSd = sdBytes)
+                uint len = WindowsNativeMethods.GetSecurityDescriptorLength(pSd);
+                if (len == 0)
                 {
-                    return WindowsNativeMethods.SetKernelObjectSecurity(
-                        hDir,
-                        WindowsNativeMethods.DACL_SECURITY_INFORMATION,
-                        pSd);
+                    return null;
                 }
+                byte[] sdBytes = new byte[len];
+                Marshal.Copy(pSd, sdBytes, 0, (int)len);
+                return sdBytes;
             }
             finally
             {
-                _ = WindowsNativeMethods.CloseHandle(hDir);
+                _ = WindowsNativeMethods.LocalFree(pSd);
+            }
+        }
+
+        private static DirectorySecurity? TryGetDirectoryDaclFromHandle(nint handle)
+        {
+            byte[]? sdBytes = TryReadDaclBytesFromHandle(handle);
+            if (sdBytes == null)
+            {
+                return null;
+            }
+            var sec = new DirectorySecurity();
+            sec.SetSecurityDescriptorBinaryForm(sdBytes, AccessControlSections.Access);
+            return sec;
+        }
+
+        private static FileSecurity? TryGetFileDaclFromHandle(nint handle)
+        {
+            byte[]? sdBytes = TryReadDaclBytesFromHandle(handle);
+            if (sdBytes == null)
+            {
+                return null;
+            }
+            var sec = new FileSecurity();
+            sec.SetSecurityDescriptorBinaryForm(sdBytes, AccessControlSections.Access);
+            return sec;
+        }
+
+        private static nint OpenHandleRejectingReparsePoint(string path, bool isDir)
+        {
+            // Validates the leaf component via FILE_FLAG_OPEN_REPARSE_POINT; callers read and write
+            // DACLs strictly through the returned handle (GetSecurityInfo / SetSecurityInfo) to avoid TOCTOU.
+            uint flags = WindowsNativeMethods.FILE_FLAG_OPEN_REPARSE_POINT;
+            if (isDir)
+            {
+                flags |= WindowsNativeMethods.FILE_FLAG_BACKUP_SEMANTICS;
+            }
+
+            nint handle = WindowsNativeMethods.CreateFileW(
+                path,
+                WindowsNativeMethods.READ_CONTROL | WindowsNativeMethods.WRITE_DAC,
+                WindowsNativeMethods.FILE_SHARE_READ | WindowsNativeMethods.FILE_SHARE_WRITE | WindowsNativeMethods.FILE_SHARE_DELETE,
+                0,
+                WindowsNativeMethods.OPEN_EXISTING,
+                flags,
+                0);
+            if (handle == 0 || handle == -1)
+            {
+                return 0;
+            }
+
+            if (!WindowsNativeMethods.GetFileInformationByHandle(handle, out var info) ||
+                (info.dwFileAttributes & WindowsNativeMethods.FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+            {
+                _ = WindowsNativeMethods.CloseHandle(handle);
+                return 0;
+            }
+
+            return handle;
+        }
+
+        private static unsafe bool TrySetDaclOnHandle(nint handle, FileSystemSecurity sec, bool propagateToChildren)
+        {
+            byte[] sdBytes = sec.GetSecurityDescriptorBinaryForm();
+            fixed (byte* pSd = sdBytes)
+            {
+                if (!propagateToChildren)
+                {
+                    return WindowsNativeMethods.SetKernelObjectSecurity(
+                        handle,
+                        WindowsNativeMethods.DACL_SECURITY_INFORMATION,
+                        pSd);
+                }
+
+                if (!WindowsNativeMethods.GetSecurityDescriptorDacl(pSd, out bool daclPresent, out nint pDacl, out _) || !daclPresent)
+                {
+                    return false;
+                }
+
+                return WindowsNativeMethods.SetSecurityInfo(
+                    handle,
+                    WindowsNativeMethods.SE_FILE_OBJECT,
+                    WindowsNativeMethods.DACL_SECURITY_INFORMATION,
+                    0,
+                    0,
+                    pDacl,
+                    0) == 0;
             }
         }
 
@@ -1567,6 +1741,7 @@ internal static class WindowsSandboxBackend
         public SafeFileHandle? SafeRErr;
         public SafeFileHandle? SafeWIn;
         public AppContainerAclScope? AclScope;
+        public AppContainerEnvironment? AppContainerEnv;
         public TimeSpan StartupLatency;
         public string IsolationMechanism = "WindowsJobObject+RestrictedToken";
 
@@ -1578,6 +1753,7 @@ internal static class WindowsSandboxBackend
             CloseIfValid(ref ProcessHandle);
             CloseIfValid(ref JobHandle);
             AclScope?.Dispose();
+            AppContainerEnv?.Dispose();
         }
     }
 

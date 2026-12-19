@@ -1328,7 +1328,8 @@ internal static unsafe class LinuxSandboxBackend
             }
             if (*LinuxNativeMethods.ChildErrnoLocation() != LinuxNativeMethods.EINTR)
             {
-                break;
+                _ = LinuxNativeMethods.ChildClose(syncReadFd);
+                WriteChildErrnoAndExit(errWriteFd);
             }
         }
         _ = LinuxNativeMethods.ChildClose(syncReadFd);

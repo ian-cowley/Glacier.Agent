@@ -68,6 +68,51 @@
 #ifndef __NR_pivot_root
 #define __NR_pivot_root 155
 #endif
+#ifndef __X32_SYSCALL_BIT
+#define __X32_SYSCALL_BIT 0x40000000U
+#endif
+#ifndef CLONE_NEWCGROUP
+#define CLONE_NEWCGROUP 0x02000000UL
+#endif
+#ifndef F_DUPFD_CLOEXEC
+#define F_DUPFD_CLOEXEC 1030
+#endif
+#ifndef F_DUPFD
+#define F_DUPFD 0
+#endif
+#ifndef F_SETFD
+#define F_SETFD 2
+#endif
+#ifndef FD_CLOEXEC
+#define FD_CLOEXEC 1
+#endif
+#ifndef O_NOFOLLOW
+#define O_NOFOLLOW 0200000
+#endif
+#ifndef MS_NODEV
+#define MS_NODEV 4
+#endif
+#ifndef MS_NOSUID
+#define MS_NOSUID 2
+#endif
+#ifndef MS_NOEXEC
+#define MS_NOEXEC 8
+#endif
+#ifndef MS_RDONLY
+#define MS_RDONLY 1
+#endif
+#ifndef MS_REMOUNT
+#define MS_REMOUNT 32
+#endif
+#ifndef MS_BIND
+#define MS_BIND 4096
+#endif
+#ifndef MS_REC
+#define MS_REC 16384
+#endif
+
+#define GLACIER_CLONE_NS_MASK ( \
+    (uint32_t)(CLONE_NEWNS | CLONE_NEWCGROUP | CLONE_NEWUTS | CLONE_NEWIPC | CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNET))
 
 #define GLACIER_MODE_CLONE3_NS 1
 #define GLACIER_MODE_CLONE3_USERNS_DENIED 2
@@ -211,14 +256,28 @@ static int mkdir_p(const char* path, mode_t mode) {
     for (size_t i = 1; i < len; i++) {
         if (tmp[i] == '/') {
             tmp[i] = '\0';
-            if (mkdir(tmp, mode) != 0 && errno != EEXIST) {
-                return -1;
+            if (mkdir(tmp, mode) != 0) {
+                if (errno != EEXIST) {
+                    return -1;
+                }
+                struct stat st;
+                if (lstat(tmp, &st) != 0 || !S_ISDIR(st.st_mode)) {
+                    errno = ENOTDIR;
+                    return -1;
+                }
             }
             tmp[i] = '/';
         }
     }
-    if (mkdir(tmp, mode) != 0 && errno != EEXIST) {
-        return -1;
+    if (mkdir(tmp, mode) != 0) {
+        if (errno != EEXIST) {
+            return -1;
+        }
+        struct stat st;
+        if (lstat(tmp, &st) != 0 || !S_ISDIR(st.st_mode)) {
+            errno = ENOTDIR;
+            return -1;
+        }
     }
     return 0;
 }
@@ -259,6 +318,129 @@ static unsigned long preserve_mount_flags(const char* path) {
     if (sv.f_flag & ST_RELATIME) flags |= MS_RELATIME;
 #endif
     return flags;
+}
+
+static int decode_mountinfo_field(const char* src, char* dst, size_t dst_cap) {
+    size_t di = 0;
+    for (size_t si = 0; src[si] != '\0'; si++) {
+        if (di + 1 >= dst_cap) {
+            return -1;
+        }
+        if (src[si] == '\\' &&
+            src[si + 1] >= '0' && src[si + 1] <= '7' &&
+            src[si + 2] >= '0' && src[si + 2] <= '7' &&
+            src[si + 3] >= '0' && src[si + 3] <= '7') {
+            int val = ((src[si + 1] - '0') << 6) | ((src[si + 2] - '0') << 3) | (src[si + 3] - '0');
+            dst[di++] = (char)val;
+            si += 3;
+        } else {
+            dst[di++] = src[si];
+        }
+    }
+    dst[di] = '\0';
+    return 0;
+}
+
+static int is_path_prefix(const char* prefix, const char* path);
+
+static int process_mountinfo_line(char* line, const char* dst_root, int* err_out) {
+    /* mountinfo fields separated by single space: field 4 (0-based) is mount point. */
+    char* p = line;
+    char* mp_field = NULL;
+    for (int field = 0; field < 5; field++) {
+        if (p == NULL) {
+            break;
+        }
+        char* sp = strchr(p, ' ');
+        if (field == 4) {
+            mp_field = p;
+            if (sp != NULL) {
+                *sp = '\0';
+            }
+            break;
+        }
+        p = sp != NULL ? sp + 1 : NULL;
+    }
+
+    if (mp_field != NULL && mp_field[0] != '\0') {
+        char mp[PATH_MAX];
+        if (decode_mountinfo_field(mp_field, mp, sizeof(mp)) != 0) {
+            *err_out = ENAMETOOLONG;
+            return -1;
+        }
+        if (strcmp(mp, dst_root) != 0 && is_path_prefix(dst_root, mp)) {
+            unsigned long preserved = preserve_mount_flags(mp);
+            unsigned long ro_flags = MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV | preserved;
+            if (syscall(SYS_mount, NULL, mp, NULL, ro_flags, NULL) != 0) {
+                *err_out = errno;
+                return -1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int remount_descendants_readonly(const char* dst_root, int* err_out) {
+    int fd = (int)syscall(SYS_openat, AT_FDCWD, "/proc/self/mountinfo", O_RDONLY | O_CLOEXEC, 0);
+    if (fd < 0) {
+        *err_out = errno;
+        return -1;
+    }
+
+    /* Stream line-by-line so arbitrarily large mountinfo files never silently truncate (fail-closed on oversized line). */
+    char buf[8192];
+    size_t used = 0;
+    int eof = 0;
+    while (!eof) {
+        if (used + 1 >= sizeof(buf)) {
+            raw_close_if_valid(fd);
+            *err_out = EFBIG;
+            return -1;
+        }
+        long n = syscall(SYS_read, fd, buf + used, sizeof(buf) - 1 - used);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            *err_out = errno;
+            raw_close_if_valid(fd);
+            return -1;
+        }
+        if (n == 0) {
+            eof = 1;
+        } else {
+            used += (size_t)n;
+        }
+        buf[used] = '\0';
+
+        char* start = buf;
+        char* nl;
+        while ((nl = strchr(start, '\n')) != NULL) {
+            *nl = '\0';
+            if (process_mountinfo_line(start, dst_root, err_out) != 0) {
+                raw_close_if_valid(fd);
+                return -1;
+            }
+            start = nl + 1;
+        }
+
+        if (eof && *start != '\0') {
+            if (process_mountinfo_line(start, dst_root, err_out) != 0) {
+                raw_close_if_valid(fd);
+                return -1;
+            }
+            used = 0;
+        } else {
+            size_t rem = used - (size_t)(start - buf);
+            if (rem > 0 && start != buf) {
+                memmove(buf, start, rem);
+            }
+            used = rem;
+        }
+    }
+
+    raw_close_if_valid(fd);
+    return 0;
 }
 
 static int bind_mount_entry(const char* stage, const char* src, int read_only, int* err_out) {
@@ -310,10 +492,19 @@ static int bind_mount_entry(const char* stage, const char* src, int read_only, i
         return -1;
     }
 
+    unsigned long preserved = preserve_mount_flags(src);
     if (read_only) {
-        unsigned long preserved = preserve_mount_flags(src);
-        unsigned long ro_flags = MS_BIND | MS_REMOUNT | MS_RDONLY | preserved;
+        unsigned long ro_flags = MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV | preserved;
         if (syscall(SYS_mount, NULL, dst, NULL, ro_flags, NULL) != 0) {
+            *err_out = errno;
+            return -1;
+        }
+        if (remount_descendants_readonly(dst, err_out) != 0) {
+            return -1;
+        }
+    } else {
+        unsigned long rw_flags = MS_BIND | MS_REMOUNT | MS_NOSUID | MS_NODEV | preserved;
+        if (syscall(SYS_mount, NULL, dst, NULL, rw_flags, NULL) != 0) {
             *err_out = errno;
             return -1;
         }
@@ -375,14 +566,94 @@ static int is_path_prefix(const char* prefix, const char* path) {
     return strncmp(path, prefix, plen) == 0 && (path[plen] == '\0' || path[plen] == '/');
 }
 
-static int setup_pivoted_rootfs(const glacier_sandbox_spawn_args_t* args, int* err_out) {
+static int is_forbidden_work_dir(const char* canon_dir) {
+    if (canon_dir == NULL || canon_dir[0] != '/') {
+        return 1;
+    }
+    if (strcmp(canon_dir, "/") == 0) {
+        return 1;
+    }
+    static const char* const exact_roots[] = {
+        "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64",
+        "/mnt", "/media", "/opt", "/proc", "/root", "/run", "/sbin",
+        "/srv", "/sys", "/tmp", "/usr", "/var"
+    };
+    for (size_t i = 0; i < sizeof(exact_roots) / sizeof(exact_roots[0]); i++) {
+        if (strcmp(canon_dir, exact_roots[i]) == 0) {
+            return 1;
+        }
+    }
+    static const char* const forbidden_prefixes[] = {
+        "/boot", "/dev", "/etc", "/proc", "/root", "/sys",
+        "/bin", "/sbin", "/lib", "/lib64", "/usr"
+    };
+    for (size_t i = 0; i < sizeof(forbidden_prefixes) / sizeof(forbidden_prefixes[0]); i++) {
+        if (is_path_prefix(forbidden_prefixes[i], canon_dir)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int setup_pivoted_rootfs(
+    const glacier_sandbox_spawn_args_t* args,
+    char* canon_work_out,
+    size_t canon_work_cap,
+    int* err_out) {
+
+    if (canon_work_out != NULL && canon_work_cap > 0) {
+        canon_work_out[0] = '\0';
+    }
+
+    char canon_work_buf[PATH_MAX];
+    const char* canon_work = NULL;
+    if (args->work_dir != NULL && args->work_dir[0] != '\0') {
+        if (args->work_dir[0] != '/') {
+            *err_out = EINVAL;
+            return -1;
+        }
+        if (realpath(args->work_dir, canon_work_buf) == NULL) {
+            *err_out = errno;
+            return -1;
+        }
+        if (is_forbidden_work_dir(canon_work_buf)) {
+            *err_out = EINVAL;
+            return -1;
+        }
+        struct stat wst;
+        if (lstat(canon_work_buf, &wst) != 0 || !S_ISDIR(wst.st_mode)) {
+            *err_out = ENOTDIR;
+            return -1;
+        }
+        canon_work = canon_work_buf;
+        if (canon_work_out != NULL && canon_work_cap > 0) {
+            size_t cwlen = strlen(canon_work_buf);
+            if (cwlen + 1 > canon_work_cap) {
+                *err_out = ENAMETOOLONG;
+                return -1;
+            }
+            memcpy(canon_work_out, canon_work_buf, cwlen + 1);
+        }
+    }
+
+    char canon_exe_buf[PATH_MAX];
+    const char* canon_exe = NULL;
+    if (args->exe_path != NULL && args->exe_path[0] == '/') {
+        if (realpath(args->exe_path, canon_exe_buf) != NULL) {
+            canon_exe = canon_exe_buf;
+        } else {
+            canon_exe = args->exe_path;
+        }
+    }
+
     static const char* const stage_candidates[] = { "/mnt", "/media", "/srv" };
     const char* stage = NULL;
-    char tmp_stage_buf[] = "/tmp/.glacier_pivot_XXXXXX";
+    int created_tmp_stage = 0;
+    char tmp_stage_buf[] = "/tmp/.glacier_pivot.XXXXXX";
     struct stat st;
     for (size_t i = 0; i < sizeof(stage_candidates) / sizeof(stage_candidates[0]); i++) {
-        if (is_path_prefix(stage_candidates[i], args->work_dir) ||
-            is_path_prefix(stage_candidates[i], args->exe_path)) {
+        if ((canon_work != NULL && is_path_prefix(stage_candidates[i], canon_work)) ||
+            (canon_exe != NULL && is_path_prefix(stage_candidates[i], canon_exe))) {
             continue;
         }
         if (lstat(stage_candidates[i], &st) == 0 && S_ISDIR(st.st_mode)) {
@@ -391,14 +662,14 @@ static int setup_pivoted_rootfs(const glacier_sandbox_spawn_args_t* args, int* e
         }
     }
     if (stage == NULL) {
-        if (!is_path_prefix("/tmp/.glacier_pivot", args->work_dir) &&
-            !is_path_prefix("/tmp/.glacier_pivot", args->exe_path) &&
-            mkdir_p("/tmp/.glacier_pivot", 0700) == 0 &&
-            lstat("/tmp/.glacier_pivot", &st) == 0 &&
-            S_ISDIR(st.st_mode)) {
-            stage = "/tmp/.glacier_pivot";
-        } else if (mkdtemp(tmp_stage_buf) != NULL) {
+        if (mkdtemp(tmp_stage_buf) != NULL) {
+            if (lstat(tmp_stage_buf, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid()) {
+                *err_out = EPERM;
+                (void)rmdir(tmp_stage_buf);
+                return -1;
+            }
             stage = tmp_stage_buf;
+            created_tmp_stage = 1;
         } else {
             *err_out = errno;
             return -1;
@@ -407,6 +678,9 @@ static int setup_pivoted_rootfs(const glacier_sandbox_spawn_args_t* args, int* e
 
     if (syscall(SYS_mount, "tmpfs", stage, "tmpfs", (unsigned long)(MS_NOSUID | MS_NODEV), "size=64m,mode=0755") != 0) {
         *err_out = errno;
+        if (created_tmp_stage) {
+            (void)rmdir(tmp_stage_buf);
+        }
         return -1;
     }
 
@@ -414,6 +688,9 @@ static int setup_pivoted_rootfs(const glacier_sandbox_spawn_args_t* args, int* e
     for (size_t i = 0; i < sizeof(ro_dirs) / sizeof(ro_dirs[0]); i++) {
         if (bind_mount_entry(stage, ro_dirs[i], 1, err_out) != 0) {
             (void)umount2(stage, MNT_DETACH);
+            if (created_tmp_stage) {
+                (void)rmdir(tmp_stage_buf);
+            }
             return -1;
         }
     }
@@ -422,38 +699,39 @@ static int setup_pivoted_rootfs(const glacier_sandbox_spawn_args_t* args, int* e
     if (join_paths(tmp_dir, sizeof(tmp_dir), stage, "/tmp") != 0 || mkdir_p(tmp_dir, 01777) != 0) {
         *err_out = errno;
         (void)umount2(stage, MNT_DETACH);
+        if (created_tmp_stage) {
+            (void)rmdir(tmp_stage_buf);
+        }
         return -1;
     }
     (void)chmod(tmp_dir, 01777);
 
-    if (args->work_dir != NULL && args->work_dir[0] == '/') {
-        if (bind_mount_entry(stage, args->work_dir, 0, err_out) != 0) {
+    if (canon_work != NULL) {
+        if (bind_mount_entry(stage, canon_work, 0, err_out) != 0) {
             (void)umount2(stage, MNT_DETACH);
+            if (created_tmp_stage) {
+                (void)rmdir(tmp_stage_buf);
+            }
             return -1;
         }
     }
 
-    if (args->exe_path != NULL && args->exe_path[0] == '/') {
+    if (canon_exe != NULL) {
         char exe_dir[PATH_MAX];
-        size_t elen = strlen(args->exe_path);
+        size_t elen = strlen(canon_exe);
         if (elen < sizeof(exe_dir)) {
-            memcpy(exe_dir, args->exe_path, elen + 1);
+            memcpy(exe_dir, canon_exe, elen + 1);
             char* last_slash = strrchr(exe_dir, '/');
             if (last_slash != NULL && last_slash != exe_dir) {
                 *last_slash = '\0';
                 if (!is_under_system_ro_dir(exe_dir) &&
-                    (args->work_dir == NULL || strcmp(exe_dir, args->work_dir) != 0)) {
-                    /* Only mount exe_dir RO if it is not already covered by work_dir. */
-                    int covered_by_work = 0;
-                    if (args->work_dir != NULL) {
-                        size_t wlen = strlen(args->work_dir);
-                        if (strncmp(exe_dir, args->work_dir, wlen) == 0 &&
-                            (exe_dir[wlen] == '\0' || exe_dir[wlen] == '/')) {
-                            covered_by_work = 1;
-                        }
-                    }
+                    (canon_work == NULL || strcmp(exe_dir, canon_work) != 0)) {
+                    int covered_by_work = (canon_work != NULL && is_path_prefix(canon_work, exe_dir)) ? 1 : 0;
                     if (!covered_by_work && bind_mount_entry(stage, exe_dir, 1, err_out) != 0) {
                         (void)umount2(stage, MNT_DETACH);
+                        if (created_tmp_stage) {
+                            (void)rmdir(tmp_stage_buf);
+                        }
                         return -1;
                     }
                 }
@@ -465,11 +743,17 @@ static int setup_pivoted_rootfs(const glacier_sandbox_spawn_args_t* args, int* e
     if (join_paths(proc_dst, sizeof(proc_dst), stage, "/proc") != 0 || mkdir_p(proc_dst, 0555) != 0) {
         *err_out = errno;
         (void)umount2(stage, MNT_DETACH);
+        if (created_tmp_stage) {
+            (void)rmdir(tmp_stage_buf);
+        }
         return -1;
     }
     if (syscall(SYS_mount, "proc", proc_dst, "proc", (unsigned long)(MS_NOSUID | MS_NOEXEC | MS_NODEV), NULL) != 0) {
         *err_out = errno;
         (void)umount2(stage, MNT_DETACH);
+        if (created_tmp_stage) {
+            (void)rmdir(tmp_stage_buf);
+        }
         return -1;
     }
 
@@ -477,6 +761,9 @@ static int setup_pivoted_rootfs(const glacier_sandbox_spawn_args_t* args, int* e
     if (join_paths(dev_dst, sizeof(dev_dst), stage, "/dev") != 0 || mkdir_p(dev_dst, 0755) != 0) {
         *err_out = errno;
         (void)umount2(stage, MNT_DETACH);
+        if (created_tmp_stage) {
+            (void)rmdir(tmp_stage_buf);
+        }
         return -1;
     }
 
@@ -484,6 +771,9 @@ static int setup_pivoted_rootfs(const glacier_sandbox_spawn_args_t* args, int* e
     for (size_t i = 0; i < sizeof(dev_nodes) / sizeof(dev_nodes[0]); i++) {
         if (bind_mount_dev_node(stage, dev_nodes[i], err_out) != 0) {
             (void)umount2(stage, MNT_DETACH);
+            if (created_tmp_stage) {
+                (void)rmdir(tmp_stage_buf);
+            }
             return -1;
         }
     }
@@ -492,12 +782,18 @@ static int setup_pivoted_rootfs(const glacier_sandbox_spawn_args_t* args, int* e
     if (join_paths(old_root, sizeof(old_root), stage, "/old_root") != 0 || mkdir_p(old_root, 0755) != 0) {
         *err_out = errno;
         (void)umount2(stage, MNT_DETACH);
+        if (created_tmp_stage) {
+            (void)rmdir(tmp_stage_buf);
+        }
         return -1;
     }
 
     if (syscall(SYS_pivot_root, stage, old_root) != 0) {
         *err_out = errno;
         (void)umount2(stage, MNT_DETACH);
+        if (created_tmp_stage) {
+            (void)rmdir(tmp_stage_buf);
+        }
         return -1;
     }
 
@@ -521,32 +817,72 @@ static int install_seccomp_filter(void) {
 #elif defined(__aarch64__)
     const uint32_t expected_arch = AUDIT_ARCH_AARCH64;
 #else
-    const uint32_t expected_arch = 0;
+    /* Fail closed on unsupported architectures. */
+    errno = ENOSYS;
+    return -1;
 #endif
 
-    if (expected_arch == 0) {
-        return 0;
-    }
-
-    struct sock_filter filter[128];
+    enum { MAX_FILTER = 256 };
+    struct sock_filter filter[MAX_FILTER];
     size_t idx = 0;
 
-    filter[idx++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, arch));
-    filter[idx++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, expected_arch, 1, 0);
-    filter[idx++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & 0x0000FFFFU));
-    filter[idx++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, nr));
-
-#define GLACIER_DENY_SYSCALL(nr_sym) \
+#define GLACIER_EMIT(...) \
     do { \
-        filter[idx++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (uint32_t)(nr_sym), 0, 1); \
-        filter[idx++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & 0x0000FFFFU)); \
+        if (idx >= (size_t)MAX_FILTER) { \
+            errno = E2BIG; \
+            return -1; \
+        } \
+        filter[idx++] = (struct sock_filter)__VA_ARGS__; \
     } while (0)
+
+    GLACIER_EMIT(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, arch)));
+    GLACIER_EMIT(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, expected_arch, 1, 0));
+    GLACIER_EMIT(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & 0x0000FFFFU)));
+    GLACIER_EMIT(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, nr)));
+
+#if defined(__x86_64__)
+    /* Reject x32 ABI syscalls (nr >= __X32_SYSCALL_BIT). */
+    GLACIER_EMIT(BPF_JUMP(BPF_JMP | BPF_JGE | BPF_K, (uint32_t)__X32_SYSCALL_BIT, 0, 1));
+    GLACIER_EMIT(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & 0x0000FFFFU)));
+#endif
+
+#define GLACIER_DENY_SYSCALL_ERRNO(nr_sym, ret_errno) \
+    do { \
+        GLACIER_EMIT(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (uint32_t)(nr_sym), 0, 1)); \
+        GLACIER_EMIT(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ((ret_errno) & 0x0000FFFFU))); \
+    } while (0)
+
+#define GLACIER_DENY_SYSCALL(nr_sym) GLACIER_DENY_SYSCALL_ERRNO(nr_sym, EPERM)
 
 #ifdef __NR_mount
     GLACIER_DENY_SYSCALL(__NR_mount);
 #endif
+#ifdef __NR_umount
+    GLACIER_DENY_SYSCALL(__NR_umount);
+#endif
 #ifdef __NR_umount2
     GLACIER_DENY_SYSCALL(__NR_umount2);
+#endif
+#ifdef __NR_open_tree
+    GLACIER_DENY_SYSCALL(__NR_open_tree);
+#endif
+#ifdef __NR_move_mount
+    GLACIER_DENY_SYSCALL(__NR_move_mount);
+#endif
+#ifdef __NR_fsopen
+    GLACIER_DENY_SYSCALL(__NR_fsopen);
+#endif
+#ifdef __NR_fsconfig
+    GLACIER_DENY_SYSCALL(__NR_fsconfig);
+#endif
+#ifdef __NR_fsmount
+    GLACIER_DENY_SYSCALL(__NR_fsmount);
+#endif
+#ifdef __NR_fspick
+    GLACIER_DENY_SYSCALL(__NR_fspick);
+#endif
+#ifdef __NR_mount_setattr
+    GLACIER_DENY_SYSCALL(__NR_mount_setattr);
 #endif
 #ifdef __NR_pivot_root
     GLACIER_DENY_SYSCALL(__NR_pivot_root);
@@ -560,8 +896,32 @@ static int install_seccomp_filter(void) {
 #ifdef __NR_setns
     GLACIER_DENY_SYSCALL(__NR_setns);
 #endif
+#ifdef __NR_clone3
+    /* Return ENOSYS so glibc falls back to clone(), where namespace flags are filtered below. */
+    GLACIER_DENY_SYSCALL_ERRNO(__NR_clone3, ENOSYS);
+#endif
+#ifdef __NR_clone
+    /* Deny namespace-creating clone() calls while permitting thread/process creation. */
+    GLACIER_EMIT(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (uint32_t)__NR_clone, 0, 3));
+    GLACIER_EMIT(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, args[0])));
+    GLACIER_EMIT(BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, GLACIER_CLONE_NS_MASK, 0, 1));
+    GLACIER_EMIT(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & 0x0000FFFFU)));
+    GLACIER_EMIT(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, nr)));
+#endif
 #ifdef __NR_ptrace
     GLACIER_DENY_SYSCALL(__NR_ptrace);
+#endif
+#ifdef __NR_pidfd_getfd
+    GLACIER_DENY_SYSCALL(__NR_pidfd_getfd);
+#endif
+#ifdef __NR_io_uring_setup
+    GLACIER_DENY_SYSCALL(__NR_io_uring_setup);
+#endif
+#ifdef __NR_io_uring_enter
+    GLACIER_DENY_SYSCALL(__NR_io_uring_enter);
+#endif
+#ifdef __NR_io_uring_register
+    GLACIER_DENY_SYSCALL(__NR_io_uring_register);
 #endif
 #ifdef __NR_process_vm_readv
     GLACIER_DENY_SYSCALL(__NR_process_vm_readv);
@@ -652,8 +1012,11 @@ static int install_seccomp_filter(void) {
 #endif
 
 #undef GLACIER_DENY_SYSCALL
+#undef GLACIER_DENY_SYSCALL_ERRNO
 
-    filter[idx++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+    GLACIER_EMIT(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
+
+#undef GLACIER_EMIT
 
     struct sock_fprog prog;
     prog.len = (unsigned short)idx;
@@ -723,13 +1086,30 @@ static void try_setup_cgroup_v2(const glacier_sandbox_spawn_args_t* args, int32_
         return;
     }
 
-    char cg_buf[512];
-    long n = syscall(SYS_read, fd, cg_buf, sizeof(cg_buf) - 1);
+    char cg_buf[1024];
+    size_t cg_used = 0;
+    for (;;) {
+        if (cg_used + 1 >= sizeof(cg_buf)) {
+            break;
+        }
+        long n = syscall(SYS_read, fd, cg_buf + cg_used, sizeof(cg_buf) - 1 - cg_used);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            raw_close_if_valid(fd);
+            return;
+        }
+        if (n == 0) {
+            break;
+        }
+        cg_used += (size_t)n;
+    }
     raw_close_if_valid(fd);
-    if (n <= 0) {
+    if (cg_used == 0) {
         return;
     }
-    cg_buf[n] = '\0';
+    cg_buf[cg_used] = '\0';
 
     /* Look for unified cgroup v2 line "0::<relpath>". */
     const char* line = cg_buf;
@@ -738,68 +1118,88 @@ static void try_setup_cgroup_v2(const glacier_sandbox_spawn_args_t* args, int32_
         const char* nl = strchr(line, '\n');
         if (strncmp(line, "0::", 3) == 0) {
             rel = line + 3;
-            if (nl != NULL) {
-                size_t rlen = (size_t)(nl - rel);
-                if (rlen >= 256) {
-                    return;
-                }
-                char rel_copy[256];
-                memcpy(rel_copy, rel, rlen);
-                rel_copy[rlen] = '\0';
+            size_t rlen = (nl != NULL) ? (size_t)(nl - rel) : strlen(rel);
+            if (rlen >= 256) {
+                return;
+            }
+            char rel_copy[256];
+            memcpy(rel_copy, rel, rlen);
+            rel_copy[rlen] = '\0';
 
-                char pid_str[24];
-                if (format_u64(pid_str, sizeof(pid_str), (uint64_t)(uint32_t)child_pid) == 0) {
-                    return;
-                }
+            char pid_str[24];
+            if (format_u64(pid_str, sizeof(pid_str), (uint64_t)(uint32_t)child_pid) == 0) {
+                return;
+            }
 
-                char base_cg[PATH_MAX];
-                if (join_paths(base_cg, sizeof(base_cg), "/sys/fs/cgroup", rel_copy[0] == '\0' ? "/" : rel_copy) != 0) {
-                    return;
-                }
+            char base_cg[PATH_MAX];
+            if (join_paths(base_cg, sizeof(base_cg), "/sys/fs/cgroup", rel_copy[0] == '\0' ? "/" : rel_copy) != 0) {
+                return;
+            }
 
-                char leaf_name[48];
-                memcpy(leaf_name, "glacier_sbx_", 12);
-                size_t plen = strlen(pid_str);
-                memcpy(leaf_name + 12, pid_str, plen + 1);
+            char subtree_path[PATH_MAX];
+            if (join_paths(subtree_path, sizeof(subtree_path), base_cg, "cgroup.subtree_control") == 0) {
+                (void)write_text_file(subtree_path, "+memory +pids", 13);
+            }
 
-                char cg_dir[PATH_MAX];
-                if (join_paths(cg_dir, sizeof(cg_dir), base_cg, leaf_name) != 0) {
-                    return;
-                }
+            char leaf_name[48];
+            memcpy(leaf_name, "glacier_sbx_", 12);
+            size_t plen = strlen(pid_str);
+            memcpy(leaf_name + 12, pid_str, plen + 1);
 
-                if (mkdir(cg_dir, 0755) != 0) {
-                    return;
-                }
+            char cg_dir[PATH_MAX];
+            if (join_paths(cg_dir, sizeof(cg_dir), base_cg, leaf_name) != 0) {
+                return;
+            }
 
-                char file_path[PATH_MAX];
-                if (args->has_memory_limit) {
-                    char mem_str[24];
-                    size_t mlen = format_u64(mem_str, sizeof(mem_str), (uint64_t)args->memory_limit_bytes);
-                    if (mlen > 0 && join_paths(file_path, sizeof(file_path), cg_dir, "memory.max") == 0) {
-                        (void)write_text_file(file_path, mem_str, mlen);
-                    }
-                    if (join_paths(file_path, sizeof(file_path), cg_dir, "memory.swap.max") == 0) {
-                        (void)write_text_file(file_path, "0", 1);
-                    }
-                }
+            if (mkdir(cg_dir, 0755) != 0) {
+                return;
+            }
 
-                if (args->has_max_processes) {
-                    char proc_str[24];
-                    size_t prlen = format_u64(proc_str, sizeof(proc_str), (uint64_t)(uint32_t)args->max_processes);
-                    if (prlen > 0 && join_paths(file_path, sizeof(file_path), cg_dir, "pids.max") == 0) {
-                        (void)write_text_file(file_path, proc_str, prlen);
-                    }
+            char file_path[PATH_MAX];
+            if (args->has_memory_limit) {
+                char mem_str[24];
+                size_t mlen = format_u64(mem_str, sizeof(mem_str), (uint64_t)args->memory_limit_bytes);
+                if (mlen > 0 && join_paths(file_path, sizeof(file_path), cg_dir, "memory.max") == 0) {
+                    (void)write_text_file(file_path, mem_str, mlen);
                 }
+                if (join_paths(file_path, sizeof(file_path), cg_dir, "memory.swap.max") == 0) {
+                    (void)write_text_file(file_path, "0", 1);
+                }
+            }
 
-                if (join_paths(file_path, sizeof(file_path), cg_dir, "cgroup.procs") != 0 ||
-                    write_text_file(file_path, pid_str, strlen(pid_str)) != 0) {
-                    (void)rmdir(cg_dir);
+            if (args->has_max_processes) {
+                char proc_str[24];
+                size_t prlen = format_u64(proc_str, sizeof(proc_str), (uint64_t)(uint32_t)args->max_processes);
+                if (prlen > 0 && join_paths(file_path, sizeof(file_path), cg_dir, "pids.max") == 0) {
+                    (void)write_text_file(file_path, proc_str, prlen);
                 }
+            }
+
+            if (join_paths(file_path, sizeof(file_path), cg_dir, "cgroup.procs") != 0 ||
+                write_text_file(file_path, pid_str, strlen(pid_str)) != 0) {
+                (void)rmdir(cg_dir);
             }
             return;
         }
         line = nl != NULL ? nl + 1 : NULL;
     }
+}
+
+static int dup_above_std(int fd, int err_write_fd) {
+    if (fd < 0 || fd >= 3) {
+        return fd;
+    }
+    int nfd = (int)syscall(SYS_fcntl, fd, F_DUPFD_CLOEXEC, 10);
+    if (nfd < 0 && errno == EINVAL) {
+        nfd = (int)syscall(SYS_fcntl, fd, F_DUPFD, 10);
+        if (nfd >= 0) {
+            (void)syscall(SYS_fcntl, nfd, F_SETFD, FD_CLOEXEC);
+        }
+    }
+    if (nfd < 0) {
+        write_child_errno_and_exit(err_write_fd, errno);
+    }
+    return nfd;
 }
 
 __attribute__((noinline, noreturn))
@@ -820,6 +1220,25 @@ static void child_run(
     raw_close_if_valid(args->cancel_read_fd);
     raw_close_if_valid(args->cancel_write_fd);
 
+    int err_fd = args->err_write_fd;
+    if (err_fd >= 0 && err_fd < 3) {
+        int new_err_fd = (int)syscall(SYS_fcntl, err_fd, F_DUPFD_CLOEXEC, 10);
+        if (new_err_fd < 0 && errno == EINVAL) {
+            new_err_fd = (int)syscall(SYS_fcntl, err_fd, F_DUPFD, 10);
+            if (new_err_fd >= 0) {
+                (void)syscall(SYS_fcntl, new_err_fd, F_SETFD, FD_CLOEXEC);
+            }
+        }
+        if (new_err_fd < 0) {
+            raw_exit_127();
+        }
+        err_fd = new_err_fd;
+    }
+
+    int in_fd = dup_above_std(args->in_read_fd, err_fd);
+    int out_fd = dup_above_std(args->out_write_fd, err_fd);
+    int err_out_fd = dup_above_std(args->err_out_write_fd, err_fd);
+
     if (use_unshare_fallback) {
         uint8_t unshared = 0;
         if (requested_unshare_flags != 0 &&
@@ -836,6 +1255,26 @@ static void child_run(
                 break;
             }
             (void)syscall(SYS_close, unshare_write_fd);
+        }
+        if (unshared && (requested_unshare_flags & CLONE_NEWPID) != 0) {
+            long gpid = syscall(SYS_clone, (unsigned long)SIGCHLD, 0UL, 0UL, 0UL, 0UL);
+            if (gpid < 0) {
+                write_child_errno_and_exit(err_fd, errno);
+            }
+            if (gpid > 0) {
+                /* Wait for PID-1 grandchild and exit with its status. */
+                raw_close_if_valid(args->sync_read_fd);
+                raw_close_if_valid(err_fd);
+                raw_close_if_valid(in_fd);
+                raw_close_if_valid(out_fd);
+                raw_close_if_valid(err_out_fd);
+                int status = 0;
+                while (syscall(SYS_wait4, gpid, &status, 0, NULL) < 0 && errno == EINTR) {
+                }
+                int code = ((status & 0x7f) == 0) ? ((status >> 8) & 0xff) : (128 + (status & 0x7f));
+                (void)syscall(SYS_exit_group, code);
+                raw_exit_127();
+            }
         }
     }
 
@@ -854,83 +1293,73 @@ static void child_run(
         if (errno != EINTR) {
             int err_num = errno;
             raw_close_if_valid(args->sync_read_fd);
-            write_child_errno_and_exit(args->err_write_fd, err_num);
+            write_child_errno_and_exit(err_fd, err_num);
         }
     }
     raw_close_if_valid(args->sync_read_fd);
 
     (void)syscall(SYS_setpgid, 0, 0);
 
+    char canon_work_dir[PATH_MAX];
+    canon_work_dir[0] = '\0';
+
     if (has_mount_ns) {
         if (syscall(SYS_mount, NULL, "/", NULL, (unsigned long)(MS_REC | MS_PRIVATE), NULL) != 0) {
-            int mnt_err = errno;
-            if (args->enable_namespace_isolation == 1) {
-                write_child_errno_and_exit(args->err_write_fd, mnt_err);
-            }
+            write_child_errno_and_exit(err_fd, errno);
         }
-        else {
-            int pivot_err = 0;
-            if (setup_pivoted_rootfs(args, &pivot_err) != 0) {
-                if (args->enable_namespace_isolation == 1) {
-                    write_child_errno_and_exit(args->err_write_fd, pivot_err);
-                }
-                if (syscall(
-                        SYS_mount,
-                        "proc",
-                        "/proc",
-                        "proc",
-                        (unsigned long)(MS_NOSUID | MS_NOEXEC | MS_NODEV),
-                        NULL) != 0 &&
-                    args->enable_namespace_isolation == 1) {
-                    write_child_errno_and_exit(args->err_write_fd, errno);
-                }
-            }
+        int pivot_err = 0;
+        if (setup_pivoted_rootfs(args, canon_work_dir, sizeof(canon_work_dir), &pivot_err) != 0) {
+            write_child_errno_and_exit(err_fd, pivot_err);
         }
     }
 
-    if (args->in_read_fd >= 0 && args->in_read_fd != 0) {
-        if (raw_dup2(args->in_read_fd, 0) < 0) {
-            write_child_errno_and_exit(args->err_write_fd, errno);
+    if (in_fd >= 0 && in_fd != 0) {
+        if (raw_dup2(in_fd, 0) < 0) {
+            write_child_errno_and_exit(err_fd, errno);
         }
-        (void)syscall(SYS_close, args->in_read_fd);
+        (void)syscall(SYS_close, in_fd);
     }
 
-    if (args->out_write_fd != 1) {
-        if (raw_dup2(args->out_write_fd, 1) < 0) {
-            write_child_errno_and_exit(args->err_write_fd, errno);
+    if (out_fd >= 0 && out_fd != 1) {
+        if (raw_dup2(out_fd, 1) < 0) {
+            write_child_errno_and_exit(err_fd, errno);
         }
-        (void)syscall(SYS_close, args->out_write_fd);
+        (void)syscall(SYS_close, out_fd);
     }
 
-    if (args->err_out_write_fd != 2) {
-        if (raw_dup2(args->err_out_write_fd, 2) < 0) {
-            write_child_errno_and_exit(args->err_write_fd, errno);
+    if (err_out_fd >= 0 && err_out_fd != 2) {
+        if (raw_dup2(err_out_fd, 2) < 0) {
+            write_child_errno_and_exit(err_fd, errno);
         }
-        (void)syscall(SYS_close, args->err_out_write_fd);
+        (void)syscall(SYS_close, err_out_fd);
     }
 
-    if (args->work_dir != NULL) {
-        if (syscall(SYS_chdir, args->work_dir) != 0) {
-            write_child_errno_and_exit(args->err_write_fd, errno);
+    const char* chdir_target = (canon_work_dir[0] != '\0') ? canon_work_dir : args->work_dir;
+    if (chdir_target != NULL) {
+        if (syscall(SYS_chdir, chdir_target) != 0) {
+            write_child_errno_and_exit(err_fd, errno);
         }
     }
 
-    if (syscall(SYS_prctl, PR_SET_NO_NEW_PRIVS, 1UL, 0UL, 0UL, 0UL) != 0 &&
-        args->enable_namespace_isolation == 1) {
-        write_child_errno_and_exit(args->err_write_fd, errno);
+    if (syscall(SYS_prctl, PR_SET_NO_NEW_PRIVS, 1UL, 0UL, 0UL, 0UL) != 0) {
+        write_child_errno_and_exit(err_fd, errno);
     }
 
     struct rlimit core_zero;
     core_zero.rlim_cur = 0;
     core_zero.rlim_max = 0;
-    (void)syscall(SYS_setrlimit, RLIMIT_CORE, &core_zero);
+    if (syscall(SYS_setrlimit, RLIMIT_CORE, &core_zero) != 0 && args->enable_namespace_isolation == 1) {
+        write_child_errno_and_exit(err_fd, errno);
+    }
 
     if (args->has_memory_limit) {
         uint64_t mem = (uint64_t)args->memory_limit_bytes;
         struct rlimit mem_limit;
         mem_limit.rlim_cur = mem;
         mem_limit.rlim_max = mem;
-        (void)syscall(SYS_setrlimit, RLIMIT_DATA, &mem_limit);
+        if (syscall(SYS_setrlimit, RLIMIT_DATA, &mem_limit) != 0 && args->enable_namespace_isolation == 1) {
+            write_child_errno_and_exit(err_fd, errno);
+        }
     }
 
     if (args->has_max_processes) {
@@ -938,15 +1367,17 @@ static void child_run(
         struct rlimit proc_limit;
         proc_limit.rlim_cur = procs;
         proc_limit.rlim_max = procs;
-        (void)syscall(SYS_setrlimit, RLIMIT_NPROC, &proc_limit);
+        if (syscall(SYS_setrlimit, RLIMIT_NPROC, &proc_limit) != 0 && args->enable_namespace_isolation == 1) {
+            write_child_errno_and_exit(err_fd, errno);
+        }
     }
 
-    if (install_seccomp_filter() != 0 && args->enable_namespace_isolation == 1) {
-        write_child_errno_and_exit(args->err_write_fd, errno);
+    if (install_seccomp_filter() != 0) {
+        write_child_errno_and_exit(err_fd, errno);
     }
 
     (void)syscall(SYS_execve, args->exe_path, args->argv, args->envp);
-    write_child_errno_and_exit(args->err_write_fd, errno);
+    write_child_errno_and_exit(err_fd, errno);
 }
 
 static long raw_clone_sigchld(void) {

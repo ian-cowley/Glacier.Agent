@@ -598,4 +598,28 @@ public sealed class OsProcessSandboxTests
             try { Directory.Delete(sharedDir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_NullCharInArgumentOrEnv_ThrowsArgumentException()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            _sandbox.ExecuteAsync(new SandboxOptions("cmd.exe", "/c", "echo\0evil")).AsTask());
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            _sandbox.ExecuteAsync(new SandboxOptions("cmd.exe", "/c", "echo ok")
+            {
+                EnvironmentVariables = new Dictionary<string, string> { ["BAD=KEY"] = "val" }
+            }).AsTask());
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            _sandbox.ExecuteAsync(new SandboxOptions("cmd.exe", "/c", "echo ok")
+            {
+                EnvironmentVariables = new Dictionary<string, string> { ["GOOD_KEY"] = "bad\0val" }
+            }).AsTask());
+    }
 }
