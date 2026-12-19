@@ -799,12 +799,12 @@ static int setup_pivoted_rootfs(
 
     if (syscall(SYS_chdir, "/") != 0) {
         *err_out = errno;
-        return -1;
+        return -2;
     }
 
     if (umount2("/old_root", MNT_DETACH) != 0) {
         *err_out = errno;
-        return -1;
+        return -2;
     }
 
     (void)rmdir("/old_root");
@@ -1305,11 +1305,20 @@ static void child_run(
 
     if (has_mount_ns) {
         if (syscall(SYS_mount, NULL, "/", NULL, (unsigned long)(MS_REC | MS_PRIVATE), NULL) != 0) {
-            write_child_errno_and_exit(err_fd, errno);
-        }
-        int pivot_err = 0;
-        if (setup_pivoted_rootfs(args, canon_work_dir, sizeof(canon_work_dir), &pivot_err) != 0) {
-            write_child_errno_and_exit(err_fd, pivot_err);
+            int mnt_err = errno;
+            if (args->enable_namespace_isolation != 2 || (mnt_err != EPERM && mnt_err != EACCES)) {
+                write_child_errno_and_exit(err_fd, mnt_err);
+            }
+        } else {
+            int pivot_err = 0;
+            int pivot_rc = setup_pivoted_rootfs(args, canon_work_dir, sizeof(canon_work_dir), &pivot_err);
+            if (pivot_rc != 0) {
+                if (pivot_rc != -1 || args->enable_namespace_isolation != 2 ||
+                    (pivot_err != EPERM && pivot_err != EACCES)) {
+                    write_child_errno_and_exit(err_fd, pivot_err);
+                }
+                canon_work_dir[0] = '\0';
+            }
         }
     }
 
