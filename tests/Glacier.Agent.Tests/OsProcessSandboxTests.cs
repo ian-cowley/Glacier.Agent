@@ -79,6 +79,10 @@ public sealed class OsProcessSandboxTests
         {
             Assert.StartsWith("Linux:", result.IsolationMechanism, StringComparison.Ordinal);
         }
+        else if (OperatingSystem.IsMacOS())
+        {
+            Assert.StartsWith("macOS:seatbelt(", result.IsolationMechanism, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
