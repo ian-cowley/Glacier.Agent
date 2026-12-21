@@ -4,15 +4,18 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
 /// <summary>
 /// Cross-platform, Native-AOT compatible OS process sandbox using Win32 Job Objects + AppContainer/LowIL
-/// (or Restricted Tokens when network is allowed) on Windows, and <c>clone3</c>/<c>unshare</c> namespaces
-/// + <c>pivot_root</c> + <c>seccomp-bpf</c> + <c>prctl</c>/<c>cgroups</c>/<c>setrlimit</c> on Linux.
+/// (or Restricted Tokens when network is allowed) on Windows, <c>clone3</c>/<c>unshare</c> namespaces
+/// + <c>pivot_root</c> + <c>seccomp-bpf</c> + <c>prctl</c>/<c>cgroups</c>/<c>setrlimit</c> on Linux,
+/// and Seatbelt (<c>sandbox_init</c>) + <c>setpgid</c> + <c>kqueue</c> + <c>proc_pid_rusage</c>/<c>rlimit</c> on macOS.
 /// </summary>
 public sealed class OsProcessSandbox : ISandboxExecutor
 {
@@ -53,12 +56,24 @@ public sealed class OsProcessSandbox : ISandboxExecutor
             return LinuxSandboxBackend.ExecuteAsync(options, ct);
         }
 
+        if (OperatingSystem.IsMacOS())
+        {
+            return ExecuteMacOs(options, ct);
+        }
+
         if (!options.EnableNamespaceIsolation)
         {
             return ExecuteFallbackProcessAsync(options, ct);
         }
 
         throw new PlatformNotSupportedException($"OS-isolated sandbox is not supported on {RuntimeInformation.OSDescription}.");
+    }
+
+    [SupportedOSPlatform("macos")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ValueTask<SandboxExecutionResult> ExecuteMacOs(SandboxOptions options, CancellationToken ct)
+    {
+        return MacOsSandboxBackend.ExecuteAsync(options, ct);
     }
 
     private const int MaxCapturedOutputChars = 4 * 1024 * 1024;

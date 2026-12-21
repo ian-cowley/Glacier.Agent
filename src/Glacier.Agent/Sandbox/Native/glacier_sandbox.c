@@ -1,3 +1,344 @@
+#ifdef __APPLE__
+#include <errno.h>
+#include <fcntl.h>
+#include <libproc.h>
+#include <limits.h>
+#include <sandbox.h>
+#include <signal.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/proc_info.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#define GLACIER_MACOS_STAGE_OK 0
+#define GLACIER_MACOS_STAGE_FORK 1
+#define GLACIER_MACOS_STAGE_DUP 2
+#define GLACIER_MACOS_STAGE_CHDIR 3
+#define GLACIER_MACOS_STAGE_RLIMIT 4
+#define GLACIER_MACOS_STAGE_SANDBOX_INIT 5
+#define GLACIER_MACOS_STAGE_EXECVE 6
+
+typedef struct glacier_macos_spawn_args {
+    const char* exe_path;
+    char* const* argv;
+    char* const* envp;
+    const char* work_dir;
+    const char* seatbelt_profile;
+    int32_t sync_read_fd;
+    int32_t sync_write_fd;
+    int32_t err_read_fd;
+    int32_t err_write_fd;
+    int32_t in_read_fd;
+    int32_t in_write_fd;
+    int32_t out_read_fd;
+    int32_t out_write_fd;
+    int32_t err_out_read_fd;
+    int32_t err_out_write_fd;
+} glacier_macos_spawn_args_t;
+
+typedef struct glacier_macos_spawn_result {
+    int32_t child_pid;
+    int32_t err_no;
+    int32_t seatbelt_applied;
+    int32_t stage;
+} glacier_macos_spawn_result_t;
+
+_Static_assert(sizeof(glacier_macos_spawn_args_t) == 80, "glacier_macos_spawn_args_t ABI size mismatch");
+_Static_assert(sizeof(glacier_macos_spawn_result_t) == 16, "glacier_macos_spawn_result_t ABI size mismatch");
+
+static inline void macos_close_if_valid(int fd) {
+    if (fd >= 0) {
+        (void)close(fd);
+    }
+}
+
+__attribute__((noreturn))
+static void macos_write_child_error_and_exit(int err_fd, int32_t err_num, int32_t stage) {
+    if (err_fd >= 0) {
+        int32_t payload[2] = { err_num, stage };
+        const uint8_t* p = (const uint8_t*)payload;
+        size_t rem = sizeof(payload);
+        while (rem > 0) {
+            ssize_t w = write(err_fd, p, rem);
+            if (w < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                break;
+            }
+            if (w == 0) {
+                break;
+            }
+            p += w;
+            rem -= (size_t)w;
+        }
+        (void)close(err_fd);
+    }
+    _exit(127);
+}
+
+static int macos_dup_above_std(int fd, int err_fd) {
+    if (fd < 0 || fd >= 3) {
+        return fd;
+    }
+    int nfd = fcntl(fd, F_DUPFD_CLOEXEC, 10);
+    if (nfd < 0) {
+        macos_write_child_error_and_exit(err_fd, errno, GLACIER_MACOS_STAGE_DUP);
+    }
+    return nfd;
+}
+
+__attribute__((noinline, noreturn))
+static void macos_child_run(const glacier_macos_spawn_args_t* args) {
+    macos_close_if_valid(args->sync_write_fd);
+    macos_close_if_valid(args->err_read_fd);
+    macos_close_if_valid(args->out_read_fd);
+    macos_close_if_valid(args->err_out_read_fd);
+    macos_close_if_valid(args->in_write_fd);
+
+    int err_fd = args->err_write_fd;
+    if (err_fd >= 0 && err_fd < 3) {
+        int new_err_fd = fcntl(err_fd, F_DUPFD_CLOEXEC, 10);
+        if (new_err_fd < 0) {
+            _exit(127);
+        }
+        err_fd = new_err_fd;
+    }
+
+    int in_fd = macos_dup_above_std(args->in_read_fd, err_fd);
+    int out_fd = macos_dup_above_std(args->out_write_fd, err_fd);
+    int err_out_fd = macos_dup_above_std(args->err_out_write_fd, err_fd);
+
+    /* Wait for parent to confirm spawn setup before proceeding. */
+    uint8_t go = 0;
+    for (;;) {
+        ssize_t r = read(args->sync_read_fd, &go, 1);
+        if (r > 0) {
+            break;
+        }
+        if (r == 0) {
+            macos_close_if_valid(args->sync_read_fd);
+            _exit(127);
+        }
+        if (errno != EINTR) {
+            int saved = errno;
+            macos_close_if_valid(args->sync_read_fd);
+            macos_write_child_error_and_exit(err_fd, saved, GLACIER_MACOS_STAGE_DUP);
+        }
+    }
+    macos_close_if_valid(args->sync_read_fd);
+
+    (void)setpgid(0, 0);
+
+    if (in_fd >= 0 && in_fd != 0) {
+        if (dup2(in_fd, 0) < 0) {
+            macos_write_child_error_and_exit(err_fd, errno, GLACIER_MACOS_STAGE_DUP);
+        }
+        (void)close(in_fd);
+    }
+
+    if (out_fd >= 0 && out_fd != 1) {
+        if (dup2(out_fd, 1) < 0) {
+            macos_write_child_error_and_exit(err_fd, errno, GLACIER_MACOS_STAGE_DUP);
+        }
+        (void)close(out_fd);
+    }
+
+    if (err_out_fd >= 0 && err_out_fd != 2) {
+        if (dup2(err_out_fd, 2) < 0) {
+            macos_write_child_error_and_exit(err_fd, errno, GLACIER_MACOS_STAGE_DUP);
+        }
+        (void)close(err_out_fd);
+    }
+
+    if (args->work_dir != NULL && args->work_dir[0] != '\0') {
+        if (chdir(args->work_dir) != 0) {
+            macos_write_child_error_and_exit(err_fd, errno, GLACIER_MACOS_STAGE_CHDIR);
+        }
+    }
+
+    struct rlimit core_zero;
+    core_zero.rlim_cur = 0;
+    core_zero.rlim_max = 0;
+    if (setrlimit(RLIMIT_CORE, &core_zero) != 0 &&
+        args->seatbelt_profile != NULL && args->seatbelt_profile[0] != '\0') {
+        macos_write_child_error_and_exit(err_fd, errno, GLACIER_MACOS_STAGE_RLIMIT);
+    }
+
+    if (args->seatbelt_profile != NULL && args->seatbelt_profile[0] != '\0') {
+        char* sbx_err = NULL;
+        errno = 0;
+        if (sandbox_init(args->seatbelt_profile, 0, &sbx_err) != 0) {
+            int saved = errno != 0 ? errno : EPERM;
+            if (sbx_err != NULL) {
+                sandbox_free_error(sbx_err);
+            }
+            macos_write_child_error_and_exit(err_fd, saved, GLACIER_MACOS_STAGE_SANDBOX_INIT);
+        }
+        if (sbx_err != NULL) {
+            sandbox_free_error(sbx_err);
+        }
+    }
+
+    (void)execve(args->exe_path, args->argv, args->envp);
+    macos_write_child_error_and_exit(err_fd, errno, GLACIER_MACOS_STAGE_EXECVE);
+}
+
+int32_t glacier_macos_sandbox_spawn(
+    const glacier_macos_spawn_args_t* args,
+    glacier_macos_spawn_result_t* out) {
+
+    if (args == NULL || out == NULL || args->exe_path == NULL || args->argv == NULL || args->envp == NULL) {
+        if (out != NULL) {
+            out->child_pid = -1;
+            out->err_no = EINVAL;
+            out->seatbelt_applied = 0;
+            out->stage = GLACIER_MACOS_STAGE_FORK;
+        }
+        return -1;
+    }
+
+    out->child_pid = -1;
+    out->err_no = 0;
+    out->seatbelt_applied = (args->seatbelt_profile != NULL && args->seatbelt_profile[0] != '\0') ? 1 : 0;
+    out->stage = GLACIER_MACOS_STAGE_OK;
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        out->err_no = errno;
+        out->stage = GLACIER_MACOS_STAGE_FORK;
+        out->seatbelt_applied = 0;
+        return -1;
+    }
+
+    if (pid == 0) {
+        macos_child_run(args);
+    }
+
+    out->child_pid = (int32_t)pid;
+    return 0;
+}
+
+int32_t glacier_macos_get_pgrp_usage(
+    int32_t pgid,
+    uint64_t* total_footprint_bytes,
+    int32_t* proc_count) {
+
+    if (pgid <= 0 || total_footprint_bytes == NULL || proc_count == NULL) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    *total_footprint_bytes = 0;
+    *proc_count = 0;
+
+    pid_t stack_pids[256];
+    pid_t* pids = stack_pids;
+    int cap_bytes = (int)sizeof(stack_pids);
+    int bytes = proc_listpids(PROC_PGRP_ONLY, (uint32_t)pgid, pids, cap_bytes);
+    if (bytes < 0) {
+        return -1;
+    }
+
+    if (bytes >= cap_bytes) {
+        int heap_cap = 4096;
+        pid_t* heap_pids = (pid_t*)malloc((size_t)heap_cap * sizeof(pid_t));
+        if (heap_pids != NULL) {
+            int hb = proc_listpids(PROC_PGRP_ONLY, (uint32_t)pgid, heap_pids, heap_cap * (int)sizeof(pid_t));
+            if (hb >= 0) {
+                pids = heap_pids;
+                bytes = hb;
+            } else {
+                free(heap_pids);
+            }
+        }
+    }
+
+    int count = bytes / (int)sizeof(pid_t);
+    int32_t live_count = 0;
+    uint64_t total_bytes = 0;
+
+    for (int i = 0; i < count; i++) {
+        pid_t p = pids[i];
+        if (p <= 0) {
+            continue;
+        }
+        struct rusage_info_v4 ri;
+        if (proc_pid_rusage(p, RUSAGE_INFO_V4, (rusage_info_t*)&ri) == 0) {
+            live_count++;
+            total_bytes += ri.ri_phys_footprint;
+        }
+    }
+
+    if (pids != stack_pids) {
+        free(pids);
+    }
+
+    *total_footprint_bytes = total_bytes;
+    *proc_count = live_count;
+    return 0;
+}
+
+/* Non-variadic wrappers: Darwin arm64 (AAPCS64) passes variadic args (`fcntl`/`open`)
+   on the stack, so managed P/Invoke must never call them directly. */
+int32_t glacier_macos_set_nonblock(int32_t fd) {
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags < 0) {
+        return errno != 0 ? errno : EIO;
+    }
+    if (fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+        return errno != 0 ? errno : EIO;
+    }
+    return 0;
+}
+
+int32_t glacier_macos_pipe_cloexec(int32_t fds[2], int32_t nonblock) {
+    if (fds == NULL) {
+        return EINVAL;
+    }
+    int raw[2] = { -1, -1 };
+    if (pipe(raw) != 0) {
+        return errno != 0 ? errno : EIO;
+    }
+    for (int i = 0; i < 2; i++) {
+        int fd_flags = fcntl(raw[i], F_GETFD, 0);
+        if (fd_flags < 0 || fcntl(raw[i], F_SETFD, fd_flags | FD_CLOEXEC) < 0) {
+            int saved = errno != 0 ? errno : EIO;
+            (void)close(raw[0]);
+            (void)close(raw[1]);
+            return saved;
+        }
+        if (nonblock) {
+            int nb_err = glacier_macos_set_nonblock(raw[i]);
+            if (nb_err != 0) {
+                (void)close(raw[0]);
+                (void)close(raw[1]);
+                return nb_err;
+            }
+        }
+    }
+    fds[0] = (int32_t)raw[0];
+    fds[1] = (int32_t)raw[1];
+    return 0;
+}
+
+int32_t glacier_macos_open_readonly_cloexec(const char* path) {
+    if (path == NULL) {
+        return -EINVAL;
+    }
+    int fd = open(path, O_RDONLY | O_CLOEXEC, 0);
+    if (fd < 0) {
+        return -(errno != 0 ? errno : EIO);
+    }
+    return (int32_t)fd;
+}
+
+#else /* Linux */
+
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -1657,3 +1998,5 @@ int32_t glacier_sandbox_spawn(
         return -1;
     }
 }
+
+#endif /* !__APPLE__ */
