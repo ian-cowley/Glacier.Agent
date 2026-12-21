@@ -2,6 +2,15 @@
 
 All notable changes to `Glacier.Agent` are documented here.
 
+## v1.12.0 (2026-12-21)
+
+- **macOS `osx-arm64` Seatbelt Sandbox (`MacOsSandboxBackend`):** Added `MacOsNativeMethods.cs`, `MacOsSandboxBackend.cs`, `Native/glacier_sandbox.c` macOS support, bundled `libglacier_sandbox.dylib`, `OsProcessSandbox.cs` dispatch, and `MacOsSandboxTests.cs`.
+- **Naming Alignment:** Updated `Glacier.Strix` references to `Glacier.Engine` across `LlmAbstractions.cs`, `QwenToolCallXmlParser.cs`, `StrixTeamClient.cs`, `StrixTeamDispatchTool.cs`, and `StrixTeamClientTests.cs`.
+- **Hardening Since `v1.11.0`:** Hardened Linux and Windows sandbox isolation (`WindowsSandboxBackend.cs`, `WindowsNativeMethods.cs`, rebuilt `libglacier_sandbox.so`), allowed mode 2 fallback on `EPERM`/`EACCES` before `pivot_root`, and guarded the `McpClient.cs` loop.
+- **NuGet Dependency Bumps:** `Glacier.Clavier` `1.2.2 -> 1.3.0`, `Glacier.MemEx` `1.6.1 -> 1.6.3`.
+- **Verified Apple M6 Benchmark** (`MTLGPUFamilyApple11`, `macOS 27.3.0`, `.NET 10.0.16`, Release, `DOTNET_GCHeapHardLimit=0x200000000`):
+  - `sbpl_spawn_teardown` (`/usr/bin/true`, 10 runs): median `13.50 ms` (`13.4954 ms`, mechanism `macOS:seatbelt(fs,net)+setpgid+rlimit(core)`).
+
 ## v1.11.0 (2026-12-14)
 
 - **Native AOT Multimodal Message Payloads (`Glacier.Agent.Llm`):**
