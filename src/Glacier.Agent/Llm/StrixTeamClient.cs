@@ -11,7 +11,7 @@ using Glacier.Agent.Serialization;
 namespace Glacier.Agent.Llm;
 
 /// <summary>
-/// NativeAOT-compatible HTTP client for the Glacier.Strix Team / Swarm coordinator API
+/// NativeAOT-compatible HTTP client for the Glacier.Engine Team / Swarm coordinator API
 /// (<c>/v1/team</c>, <c>/v1/team/reload</c>, <c>/v1/team/dispatch</c>).
 /// </summary>
 public sealed class StrixTeamClient : IDisposable

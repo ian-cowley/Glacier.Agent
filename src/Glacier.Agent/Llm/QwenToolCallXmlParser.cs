@@ -10,7 +10,7 @@ using System.Text.Json.Nodes;
 /// <summary>
 /// Qwen4 native XML <c>&lt;tool_call&gt;&lt;function=NAME&gt;&lt;parameter=K&gt;V&lt;/parameter&gt;&lt;/function&gt;&lt;/tool_call&gt;</c>
 /// and Qwen3 JSON fallback parser, streaming partial-tag filter, and RFC 8259 UTF-16 surrogate-pair
-/// JSON sanitizer matching <c>Glacier.Strix/src/strix_server.cpp</c>.
+/// JSON sanitizer matching <c>Glacier.Engine/src/strix_server.cpp</c>.
 /// </summary>
 internal static class QwenToolCallXmlParser
 {
@@ -361,7 +361,7 @@ internal static class QwenToolCallXmlParser
 }
 
 /// <summary>
-/// Stateful streaming filter matching <c>StreamCtx</c> in <c>Glacier.Strix/src/strix_server.cpp</c>.
+/// Stateful streaming filter matching <c>StreamCtx</c> in <c>Glacier.Engine/src/strix_server.cpp</c>.
 /// Emits prose immediately while holding back only proper prefixes of <c>&lt;tool_call&gt;</c>
 /// and suppressing <c>&lt;tool_call&gt;...&lt;/tool_call&gt;</c> XML bodies until parsed.
 /// </summary>

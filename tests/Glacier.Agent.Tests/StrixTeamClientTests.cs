@@ -724,7 +724,7 @@ public sealed class StrixTeamClientTests
         var seenEvents = new List<StrixTeamStreamEvent>();
         var tool = new StrixTeamDispatchTool(client, new StrixTeamDispatchToolOptions
         {
-            SharedContextProvider = _ => "Workspace: PolarsPlus\nFiles: Glacier.Strix/src/team_router.cpp",
+            SharedContextProvider = _ => "Workspace: PolarsPlus\nFiles: Glacier.Engine/src/team_router.cpp",
             OnStreamEvent = seenEvents.Add
         });
 
