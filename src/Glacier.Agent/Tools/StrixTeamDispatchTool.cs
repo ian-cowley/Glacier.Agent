@@ -83,7 +83,7 @@ public sealed class StrixTeamDispatchToolArgs
 
 /// <summary>
 /// NativeAOT-safe agent tool (<c>team_dispatch</c>) that fans out parallel subtasks across a
-/// Glacier.Strix Team / Swarm with optional Neuralese compression and lead/fastest synthesis.
+/// Glacier.Engine Team / Swarm with optional Neuralese compression and lead/fastest synthesis.
 /// </summary>
 public sealed class StrixTeamDispatchTool : ITool, IAgentTool
 {
@@ -118,7 +118,7 @@ public sealed class StrixTeamDispatchTool : ITool, IAgentTool
             : _options.ToolName.Trim();
 
         Description = string.IsNullOrWhiteSpace(_options.Description)
-            ? "Dispatches multiple independent subtasks in parallel across the Glacier.Strix multi-node GPU team with optional Neuralese shorthand compression and synthesis."
+            ? "Dispatches multiple independent subtasks in parallel across the Glacier.Engine multi-node GPU team with optional Neuralese shorthand compression and synthesis."
             : _options.Description;
     }
 

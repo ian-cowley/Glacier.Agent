@@ -16,7 +16,7 @@ public class LlmRequestOptions
 {
     /// <summary>
     /// Optional sticky agent or session identifier sent via the <c>X-Agent-Id</c> HTTP header
-    /// so team routers such as Glacier.Strix pin requests to a warm GPU KV prefix cache.
+    /// so team routers such as Glacier.Engine pin requests to a warm GPU KV prefix cache.
     /// </summary>
     public string? AgentId { get; set; }
 }
