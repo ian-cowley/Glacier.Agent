@@ -112,6 +112,22 @@ public sealed class MacOsSandboxTests
     }
 
     [Fact]
+    public void MacOsSandboxPolicy_EnsurePgrpUsageExportAvailable_FailsClosedWhenLimitsRequestedWithoutExport()
+    {
+        Assert.Throws<PlatformNotSupportedException>(() =>
+            MacOsSandboxPolicy.EnsurePgrpUsageExportAvailable(hasMemoryLimit: true, maxProcesses: null, hasGetPgrpUsageExport: false));
+        Assert.Throws<PlatformNotSupportedException>(() =>
+            MacOsSandboxPolicy.EnsurePgrpUsageExportAvailable(hasMemoryLimit: false, maxProcesses: 4, hasGetPgrpUsageExport: false));
+
+        // MaxProcesses == 1 uses seatbelt (deny process-fork) rather than pgrp polling; no limits also succeed without export.
+        MacOsSandboxPolicy.EnsurePgrpUsageExportAvailable(hasMemoryLimit: false, maxProcesses: 1, hasGetPgrpUsageExport: false);
+        MacOsSandboxPolicy.EnsurePgrpUsageExportAvailable(hasMemoryLimit: false, maxProcesses: null, hasGetPgrpUsageExport: false);
+
+        // When export is available, limits are permitted.
+        MacOsSandboxPolicy.EnsurePgrpUsageExportAvailable(hasMemoryLimit: true, maxProcesses: 4, hasGetPgrpUsageExport: true);
+    }
+
+    [Fact]
     public void MacOsSandboxPolicy_IsForbiddenWorkDir_RejectsSystemAndRootPaths_AllowsTempSubdir()
     {
         Assert.True(MacOsSandboxPolicy.IsForbiddenWorkDir("/"));
