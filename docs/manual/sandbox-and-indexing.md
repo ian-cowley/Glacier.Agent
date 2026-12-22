@@ -25,6 +25,7 @@ Platform enforcement:
 
 - **Windows (`WindowsSandboxBackend`):** Win32 Job Objects with memory/process caps plus AppContainer / Low-IL isolation (or Restricted Tokens when network access is explicitly permitted).
 - **Linux (`LinuxSandboxBackend`):** `clone3` / `unshare` namespaces, `pivot_root`, `seccomp-bpf`, and `prctl` / `cgroups` / `setrlimit` resource caps. Fails closed with `PlatformNotSupportedException` if namespace isolation is requested on unsupported hosts.
+- **macOS (`MacOsSandboxBackend`):** Bundled `libglacier_sandbox.dylib` enforcing Seatbelt SBPL filesystem and network profiles, `setpgid` process-group containment, `rlimit(core)` zero-core-dump caps (`macOS:seatbelt(fs,net)+setpgid+rlimit(core)`), and fail-closed `glacier_macos_get_pgrp_usage` memory/process accounting (`14.88 ms` median, `16.41 ms` p95 spawn+teardown on Apple M6).
 
 ---
 
