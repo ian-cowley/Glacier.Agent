@@ -4,14 +4,20 @@ All measurements on this page were executed in `Release` mode (`-c Release`) usi
 
 ---
 
-## Reference Workstation
+## Reference Hardware
 
+### Workstation 1 — Windows 11 x64 (`AVX-512`)
 - **CPU:** AMD Ryzen AI 9 HX 370 (12C/24T Zen 5, AVX-512)
 - **Discrete GPU:** NVIDIA GeForce RTX 4060 Laptop GPU (8 GB VRAM, `sm_89`)
 - **Integrated GPU:** AMD Radeon 890M Graphics (RDNA 3.5)
 - **RAM:** 31 GB
 - **OS:** Windows 11 (`10.0.26300.0`)
 - **Runtime:** `.NET 10.0.15` (`.NET SDK 11.0.100`, Release x64)
+
+### Workstation 2 — Apple Silicon M6 (`osx-arm64`)
+- **SoC / CPU:** Apple M6 (12 cores: 2 Super + 4 Performance + 6 Efficiency)
+- **Unified Memory & OS:** `32 GiB` UMA, `macOS 27.3.0` (`Arm64`)
+- **Runtime:** `.NET 10.0.16` (Release `Arm64`, bundled `libglacier_sandbox.dylib`)
 
 ---
 
@@ -67,3 +73,13 @@ Measured in `Release` (`net10.0`, `.NET SDK 11.0.101`, AMD Ryzen AI 9 HX 370) vi
 | `MinimalDiffHygieneGate.AnalyzePatch` | `230,819 checks/s` | `4.33 us/check` | `587.3 ns` | `3,376 B` |
 | `InMemoryMoatSkillStore.QueryRelevantAsync` (`50` lessons) | `69,546 queries/s` | `14.38 us/query` | `4,810.9 ns` | `14,080 B` |
 | `HardwareGatedMigrationPipeline.ExecuteAsync` (5-role + 2 gates) | `16,032 runs/s` | `62.37 us/run` | `31,578.0 ns` | `71,175 B` |
+
+---
+
+## Apple Silicon M6 macOS Seatbelt Process Sandbox (`MacOsSandboxBackend`, `v1.12.0`)
+
+Measured in `Release` (`1` warmup / `10` timed runs, `.NET 10.0.16` `Arm64`, `macOS 27.3.0`) executing `/usr/bin/true` through `OsProcessSandbox` and `libglacier_sandbox.dylib` alongside the Windows Job Object / AppContainer and Linux `clone3` / `seccomp-bpf` backends:
+
+| Benchmark | Target | Median (ms) | Mean (ms) | p95 (ms) | Native Mechanism |
+| :--- | :--- | ---: | ---: | ---: | :--- |
+| `sbpl_spawn_teardown` | `/usr/bin/true (10 runs)` | **14.88** (`14.8819`) | `14.9443` | **16.41** (`16.4136`) | `libglacier_sandbox.dylib` (`macOS:seatbelt(fs,net)+setpgid+rlimit(core)`) |

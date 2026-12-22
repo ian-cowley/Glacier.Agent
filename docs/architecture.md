@@ -26,7 +26,7 @@ flowchart TB
     Loop --> MCP["McpServer / McpClient / McpToolAdapter (JSON-RPC 2.0)"]
     Loop --> Vec["HnswVectorIndex & IvfPqVectorIndex (AVX-512 / AVX2)"]
     Loop --> Tok["SimdRadixTrieTokenizer (AVX2 32B Child Match)"]
-    Loop --> Sandbox["OsProcessSandbox (Win32 Job/AppContainer | Linux clone3/seccomp)"]
+    Loop --> Sandbox["OsProcessSandbox (Win32 Job/AppContainer | Linux clone3/seccomp | macOS Seatbelt)"]
     Loop --> Sess["FileSessionProvider / MemorySessionProvider + AgentTelemetry"]
     Moat["HardwareGatedMigrationPipeline (Intake -> Planner -> Porter -> Reviewer -> Validator)"] --> Gates["IHardwareValidationGate (Compile, Target, Parity, Diff Hygiene)"]
     Moat --> Skills["IMoatSkillStore (InMemory / File + MoatLessonExtractor)"]
@@ -45,5 +45,5 @@ flowchart TB
 2. **Streaming XML Suppression & Surrogate Safety:** `StreamingToolCallContentFilter` holds only proper prefixes of `<tool_call>` at chunk boundaries, parses both Qwen4 XML and Qwen3 JSON fallback blocks via `QwenToolCallXmlParser`, and normalizes lone UTF-16 escapes before `JsonNode.Parse`.
 3. **Bounded Architect Escalation:** `ConsultArchitectTool` caches an immutable `StaticSystemPrefix` `LlmContent` instance across calls for remote KV prefix cache hits, rejects non-escalating requests before touching the wire when `RequireEscalationTrigger` is enabled, and isolates slow/down endpoints with a half-open probe circuit breaker (`CircuitBreakerFailureThreshold`, `CircuitBreakerCooldown`).
 4. **Thread-Safe Actor & Index Access:** `AgentActor` isolates mailbox state per actor using bounded `Channel` queues, while `HnswVectorIndex` coordinates concurrent reads and writes safely for span-based searches.
-5. **Fail-Closed OS Containment:** `OsProcessSandbox` validates positive memory/process caps up front, restricts environment variable propagation (`s_fallbackEnvAllowlist`), caps captured output at `4 MB`, and enforces native OS namespace/Job isolation rather than silently falling back when isolation is required.
+5. **Fail-Closed OS Containment:** `OsProcessSandbox` validates positive memory/process caps up front, restricts environment variable propagation (`s_fallbackEnvAllowlist`), caps captured output at `4 MB`, and enforces native OS containment (Win32 Job/AppContainer, Linux `clone3`/`seccomp-bpf`, or macOS `libglacier_sandbox.dylib` Seatbelt SBPL) rather than silently falling back when isolation is required.
 6. **Hardware-Gated Migration & Compounding Skill Loop:** `HardwareGatedMigrationPipeline` composes `SequentialAgent`, `LoopAgent`, `VerificationCircuitBreaker`, and `CompositeHardwareGateHook` with zero reflection. `MoatLessonExtractor` distills validated failure-to-fix patterns into `IMoatSkillStore` via `AdkJsonContext`.
