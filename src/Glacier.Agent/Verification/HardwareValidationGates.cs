@@ -63,7 +63,10 @@ public sealed class SandboxCompileGate : IHardwareValidationGate
                 },
                 SuggestedFix: "Reduce translation unit size or split per-arch builds.",
                 DurationMs: sw.Elapsed.TotalMilliseconds,
-                TargetArch: _targetArch);
+                TargetArch: _targetArch)
+            {
+                TimedOut = true
+            };
         }
 
         if (exec.ExitCode != 0)

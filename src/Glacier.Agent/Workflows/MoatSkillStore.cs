@@ -391,6 +391,27 @@ public static class MoatLessonExtractor
             return MoatFailureCategory.ReviewerRejection;
         }
 
+        if (outcome.TimedOut ||
+            diagnostic.Contains("compile_timeout", StringComparison.OrdinalIgnoreCase) ||
+            diagnostic.Contains("timed out", StringComparison.OrdinalIgnoreCase) ||
+            diagnostic.Contains("watchdog", StringComparison.OrdinalIgnoreCase) ||
+            diagnostic.Contains("ring comp", StringComparison.OrdinalIgnoreCase))
+        {
+            return MoatFailureCategory.Timeout;
+        }
+
+        if (outcome.Kind == HardwareGateKind.RooflineSanity ||
+            diagnostic.Contains("REJECT_CHEAT", StringComparison.OrdinalIgnoreCase) ||
+            diagnostic.Contains("roofline", StringComparison.OrdinalIgnoreCase))
+        {
+            return MoatFailureCategory.RooflineAnomaly;
+        }
+
+        if (outcome.Kind == HardwareGateKind.BenchmarkSignificance)
+        {
+            return MoatFailureCategory.PerformanceRegression;
+        }
+
         if (outcome.Kind == HardwareGateKind.MinimalDiffHygiene ||
             diagnostic.Contains("Wave32", StringComparison.OrdinalIgnoreCase) ||
             diagnostic.Contains("warpSize", StringComparison.OrdinalIgnoreCase) ||
@@ -416,6 +437,13 @@ public static class MoatLessonExtractor
             return MoatFailureCategory.DriverDispatchError;
         }
 
+        if (diagnostic.Contains("32 KiB", StringComparison.OrdinalIgnoreCase) ||
+            diagnostic.Contains("32KiB", StringComparison.OrdinalIgnoreCase) ||
+            diagnostic.Contains("threadgroup", StringComparison.OrdinalIgnoreCase))
+        {
+            return MoatFailureCategory.TargetRuntimeError;
+        }
+
         if (outcome.Kind == HardwareGateKind.TargetWave32 || outcome.Kind == HardwareGateKind.TargetWave64)
         {
             return diagnostic.Contains("error:", StringComparison.OrdinalIgnoreCase)
@@ -433,6 +461,13 @@ public static class MoatLessonExtractor
 
     private static string ExtractTriggerPattern(HardwareGateOutcome outcome, string diagnostic)
     {
+        if (diagnostic.Contains("REJECT_CHEAT", StringComparison.OrdinalIgnoreCase)) return "REJECT_CHEAT";
+        if (diagnostic.Contains("ring comp", StringComparison.OrdinalIgnoreCase) ||
+            diagnostic.Contains("watchdog", StringComparison.OrdinalIgnoreCase)) return "watchdog";
+        if (outcome.TimedOut || diagnostic.Contains("timeout", StringComparison.OrdinalIgnoreCase)) return "timeout";
+        if (diagnostic.Contains("32 KiB", StringComparison.OrdinalIgnoreCase) ||
+            diagnostic.Contains("32KiB", StringComparison.OrdinalIgnoreCase) ||
+            diagnostic.Contains("threadgroup", StringComparison.OrdinalIgnoreCase)) return "threadgroup_32kib";
         if (diagnostic.Contains("__shfl", StringComparison.OrdinalIgnoreCase)) return "__shfl";
         if (diagnostic.Contains("wmma", StringComparison.OrdinalIgnoreCase)) return "wmma";
         if (diagnostic.Contains("sudot4", StringComparison.OrdinalIgnoreCase)) return "__builtin_amdgcn_sudot4";
@@ -462,6 +497,10 @@ public static class MoatLessonExtractor
                 MoatFailureCategory.CompileError => "Guard ISA-specific builtins (__gfx11__, __HIP_PLATFORM_AMD__) and preserve existing CUDA compilation.",
                 MoatFailureCategory.DriverDispatchError => "Dispatch via NativeGpuDriver sealed Cuda/Hip implementations and verify HSACO kernel symbol names.",
                 MoatFailureCategory.DiffHygieneViolation => "Keep changes minimal inside owned repository paths without modifying unrelated files.",
+                MoatFailureCategory.PerformanceRegression => "Improve memory coalescing, occupancy, or instruction scheduling so candidate Q3 clears baseline Q1 above the noise floor.",
+                MoatFailureCategory.Timeout => "Avoid infinite loops and split work below AMDGPU ~2 s ring watchdog (<= 750 ms safe submit) and compiler timeout limits.",
+                MoatFailureCategory.RooflineAnomaly => "Never elide inner loops or reuse stale buffers; materialize outputs so measured throughput stays within physical roofline ceilings.",
+                MoatFailureCategory.TargetRuntimeError => "Respect target hardware limits such as Apple Silicon 32 KiB threadgroup memory cap and register budgets.",
                 _ => "Resolve the hardware validation diagnostic before retrying."
             });
         }

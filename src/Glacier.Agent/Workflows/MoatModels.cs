@@ -34,7 +34,10 @@ public enum MoatFailureCategory
     DriverDispatchError = 6,
     ReviewerRejection = 7,
     CircuitBreakerTripped = 8,
-    Unknown = 9
+    Unknown = 9,
+    PerformanceRegression = 10,
+    Timeout = 11,
+    RooflineAnomaly = 12
 }
 
 /// <summary>
