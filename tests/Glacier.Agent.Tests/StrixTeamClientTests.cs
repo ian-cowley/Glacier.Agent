@@ -43,12 +43,12 @@ public sealed class StrixTeamClientTests
     }
 
     [Theory]
-    [InlineData("http://192.168.1.200:8085", "http://192.168.1.200:8085")]
-    [InlineData("http://192.168.1.200:8085/", "http://192.168.1.200:8085")]
-    [InlineData("http://192.168.1.200:8085/v1", "http://192.168.1.200:8085")]
-    [InlineData("http://192.168.1.200:8085/v1/", "http://192.168.1.200:8085")]
-    [InlineData("http://192.168.1.200:8085/v1/team", "http://192.168.1.200:8085")]
-    [InlineData("http://192.168.1.200:8085/v1/chat/completions", "http://192.168.1.200:8085")]
+    [InlineData("http://192.0.2.200:8085", "http://192.0.2.200:8085")]
+    [InlineData("http://192.0.2.200:8085/", "http://192.0.2.200:8085")]
+    [InlineData("http://192.0.2.200:8085/v1", "http://192.0.2.200:8085")]
+    [InlineData("http://192.0.2.200:8085/v1/", "http://192.0.2.200:8085")]
+    [InlineData("http://192.0.2.200:8085/v1/team", "http://192.0.2.200:8085")]
+    [InlineData("http://192.0.2.200:8085/v1/chat/completions", "http://192.0.2.200:8085")]
     public void NormalizeRootUrl_StripsKnownApiSuffixes(string input, string expected)
     {
         Assert.Equal(expected, StrixTeamClient.NormalizeRootUrl(input));
@@ -103,7 +103,7 @@ public sealed class StrixTeamClientTests
                   "aliases": ["108"],
                   "backend": "strixs",
                   "transport": "strixs (X25519+ML-KEM-768+ChaCha20-Poly1305)",
-                  "base_url": "strixs://192.168.1.108:8086",
+                  "base_url": "strixs://192.0.2.108:8086",
                   "model": "qwen4-35b-a3b",
                   "description": "GPU worker 108",
                   "enabled": true,
@@ -132,7 +132,7 @@ public sealed class StrixTeamClientTests
                   "aliases": [],
                   "backend": "strixs",
                   "transport": "strixs (X25519+ML-KEM-768+ChaCha20-Poly1305)",
-                  "base_url": "strixs://192.168.1.177:8086",
+                  "base_url": "strixs://192.0.2.177:8086",
                   "model": "qwen4-35b-a3b",
                   "description": "Worker 177",
                   "enabled": true,
@@ -157,7 +157,7 @@ public sealed class StrixTeamClientTests
                   "aliases": [],
                   "backend": "strixs",
                   "transport": "strixs (X25519+ML-KEM-768+ChaCha20-Poly1305)",
-                  "base_url": "strixs://192.168.1.101:8086",
+                  "base_url": "strixs://192.0.2.101:8086",
                   "model": "qwen4-35b-a3b",
                   "description": "Worker 101",
                   "enabled": true,
@@ -181,7 +181,7 @@ public sealed class StrixTeamClientTests
                 Content = new StringContent(teamJson, Encoding.UTF8, "application/json")
             }));
         using var httpClient = new HttpClient(handler);
-        using var client = new StrixTeamClient(httpClient, "http://192.168.1.200:8085/v1");
+        using var client = new StrixTeamClient(httpClient, "http://192.0.2.200:8085/v1");
 
         StrixTeamStatus status = await client.GetTeamStatusAsync(probe: false);
         Assert.True(status.Ok, status.Error);
@@ -200,12 +200,12 @@ public sealed class StrixTeamClientTests
         Assert.True(status.Members[1].IsPostQuantum);
         Assert.Equal(78.2, status.Members[1].EwmaTokS, precision: 1);
         Assert.Equal("probe failed: connect timeout", status.Members[3].LastError);
-        Assert.Equal("http://192.168.1.200:8085/v1/team", handler.Requests[0].Uri.ToString());
+        Assert.Equal("http://192.0.2.200:8085/v1/team", handler.Requests[0].Uri.ToString());
 
-        client.UpdateEndpoint("http://192.168.1.201:8085/", "test-token-123");
+        client.UpdateEndpoint("http://192.0.2.201:8085/", "test-token-123");
         _ = await client.GetTeamStatusAsync(probe: true);
 
-        Assert.Equal("http://192.168.1.201:8085/v1/team?probe=1", handler.Requests[1].Uri.ToString());
+        Assert.Equal("http://192.0.2.201:8085/v1/team?probe=1", handler.Requests[1].Uri.ToString());
         Assert.Equal("Bearer", handler.Requests[1].Auth?.Scheme);
         Assert.Equal("test-token-123", handler.Requests[1].Auth?.Parameter);
     }
@@ -394,7 +394,7 @@ public sealed class StrixTeamClientTests
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
         using var timeoutHttp = new HttpClient(timeoutHandler) { Timeout = TimeSpan.FromMilliseconds(40) };
-        using var timeoutClient = new StrixTeamClient(timeoutHttp, "http://192.168.1.200:8085");
+        using var timeoutClient = new StrixTeamClient(timeoutHttp, "http://192.0.2.200:8085");
 
         StrixTeamStatus timedOutStatus = await timeoutClient.GetTeamStatusAsync();
         Assert.False(timedOutStatus.Ok);
@@ -414,7 +414,7 @@ public sealed class StrixTeamClientTests
         using var netErrHandler = new StubHttpHandler((_, _, _) =>
             throw new HttpRequestException("Connection refused"));
         using var netErrHttp = new HttpClient(netErrHandler);
-        using var netErrClient = new StrixTeamClient(netErrHttp, "http://192.168.1.200:8085");
+        using var netErrClient = new StrixTeamClient(netErrHttp, "http://192.0.2.200:8085");
 
         StrixTeamStatus netErrStatus = await netErrClient.GetTeamStatusAsync();
         Assert.False(netErrStatus.Ok);
@@ -426,7 +426,7 @@ public sealed class StrixTeamClientTests
                 Content = new StringContent("""{"error":{"message":"Team router is not enabled"}}""", Encoding.UTF8, "application/json")
             }));
         using var httpErrHttp = new HttpClient(httpErrHandler);
-        using var httpErrClient = new StrixTeamClient(httpErrHttp, "http://192.168.1.200:8085");
+        using var httpErrClient = new StrixTeamClient(httpErrHttp, "http://192.0.2.200:8085");
 
         StrixTeamDispatchResponse badResp = await httpErrClient.DispatchAsync(new StrixTeamDispatchRequest
         {
@@ -569,7 +569,7 @@ public sealed class StrixTeamClientTests
 
         using var httpClient = new HttpClient(handler);
         using var service = new OpenAiService(
-            baseUrl: "http://192.168.1.200:8085/v1",
+            baseUrl: "http://192.0.2.200:8085/v1",
             httpClient: httpClient,
             agentId: "studio-default");
 

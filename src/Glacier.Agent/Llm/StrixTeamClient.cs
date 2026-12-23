@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -16,7 +17,7 @@ namespace Glacier.Agent.Llm;
 /// </summary>
 public sealed class StrixTeamClient : IDisposable
 {
-    public const string DefaultBaseUrl = "http://192.168.1.200:8085";
+    public const string DefaultBaseUrl = "http://127.0.0.1:8085";
 
     private sealed record EndpointConfig(string BaseUrl, string? ApiKey);
 
@@ -29,13 +30,64 @@ public sealed class StrixTeamClient : IDisposable
 
     public StrixTeamClient(
         HttpClient? httpClient = null,
-        string baseUrl = DefaultBaseUrl,
+        string? baseUrl = null,
         string? apiKey = null,
         TimeSpan? timeout = null)
     {
-        _endpoint = new EndpointConfig(NormalizeRootUrl(baseUrl), NormalizeApiKey(apiKey));
+        string resolvedBaseUrl = string.IsNullOrWhiteSpace(baseUrl) ? ResolveDefaultBaseUrl() : baseUrl;
+        _endpoint = new EndpointConfig(NormalizeRootUrl(resolvedBaseUrl), NormalizeApiKey(apiKey));
         _ownsHttpClient = httpClient is null;
         _httpClient = httpClient ?? GlacierAgentHttpClientFactory.CreateClient(timeout ?? TimeSpan.FromMinutes(5));
+    }
+
+    public static string ResolveDefaultBaseUrl()
+    {
+        string? envUrl = Environment.GetEnvironmentVariable("GLACIER_STRIX_TEAM_URL");
+        if (!string.IsNullOrWhiteSpace(envUrl))
+        {
+            return envUrl;
+        }
+
+        envUrl = Environment.GetEnvironmentVariable("STRIX_TEAM_URL");
+        if (!string.IsNullOrWhiteSpace(envUrl))
+        {
+            return envUrl;
+        }
+
+        string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userProfile))
+        {
+            string localCfgPath = Path.Combine(userProfile, ".glacier", "strix-team.json");
+            if (File.Exists(localCfgPath))
+            {
+                try
+                {
+                    using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(localCfgPath));
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    {
+                        if (doc.RootElement.TryGetProperty("base_url", out JsonElement baseUrlEl) &&
+                            baseUrlEl.ValueKind == JsonValueKind.String &&
+                            !string.IsNullOrWhiteSpace(baseUrlEl.GetString()))
+                        {
+                            return baseUrlEl.GetString()!;
+                        }
+
+                        if (doc.RootElement.TryGetProperty("endpoint", out JsonElement endpointEl) &&
+                            endpointEl.ValueKind == JsonValueKind.String &&
+                            !string.IsNullOrWhiteSpace(endpointEl.GetString()))
+                        {
+                            return endpointEl.GetString()!;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    // Ignore missing/unreadable/malformed local config and fall back to loopback.
+                }
+            }
+        }
+
+        return DefaultBaseUrl;
     }
 
     public void UpdateEndpoint(string baseUrl, string? apiKey = null)
