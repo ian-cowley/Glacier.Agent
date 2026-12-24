@@ -8,6 +8,7 @@ All notable changes to `Glacier.Agent` are documented here.
 - **Declarative YAML/JSON Recipes (`AgentRecipe`, `AgentRecipeLoader`, `Glacier.Agent.Recipes`):** Zero-dependency YAML subset parser/writer and AOT JSON loader supporting block scalars, typed `parameters` (`{{var}}` substitution), `tags`, and out-of-process `mcp_servers` bindings.
 - **Lead/Worker Auto-Escalation (`LeadWorkerAgent`, `Glacier.Agent.Workflows`):** Plans with a Lead model, executes on a fast Worker model, detects repeated/consecutive tool failures, and automatically escalates back to the Lead for recovery guidance (with `FromRecipe` and optional `SearchSmugglingOptions` integration).
 - **Native AOT OTLP/HTTP Trace Exporter (`OtlpHttpTraceExporter`, `Glacier.Agent`):** Zero-reflection `Utf8JsonWriter` exporter subscribing to `ActivitySource` spans and posting OTLP/HTTP JSON batches to `/v1/traces` (default `http://127.0.0.1:4318`) with automatic loopback/LAN proxy bypass.
+- **BenchSlip A/B Harness & Checklist-First Workflow (`BenchSlipHarness`, `ChecklistFirstAgent`):** Empirical pass-rate vs. token/latency A/B benchmarking (`PruneBloat`, `AdoptCandidate`, `KeepBaseline`, `TradeoffReview`) and two-phase acceptance-checklist planning with optional remediation rounds.
 
 ## v1.12.0 (2026-12-21)
 
