@@ -120,6 +120,12 @@ namespace Glacier.Agent.Serialization;
 [JsonSerializable(typeof(LeadWorkerEscalationEvent))]
 [JsonSerializable(typeof(List<LeadWorkerEscalationEvent>))]
 [JsonSerializable(typeof(LeadWorkerRunReport))]
+[JsonSerializable(typeof(BenchSlipVerdict))]
+[JsonSerializable(typeof(BenchSlipRunSample))]
+[JsonSerializable(typeof(List<BenchSlipRunSample>))]
+[JsonSerializable(typeof(BenchSlipVariantSummary))]
+[JsonSerializable(typeof(BenchSlipComparisonReport))]
+[JsonSerializable(typeof(ChecklistFirstRunReport))]
 public partial class AdkJsonContext : JsonSerializerContext
 {
 }
