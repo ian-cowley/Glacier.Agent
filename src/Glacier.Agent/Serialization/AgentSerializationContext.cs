@@ -6,8 +6,10 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading;
 using Glacier.Agent.Llm;
+using Glacier.Agent.Recipes;
 using Glacier.Agent.Sandbox;
 using Glacier.Agent.Tools;
+using Glacier.Agent.Verification;
 using Glacier.Agent.Workflows;
 
 namespace Glacier.Agent.Serialization;
@@ -106,6 +108,18 @@ namespace Glacier.Agent.Serialization;
 [JsonSerializable(typeof(OpenAiImageGenerationWireRequest))]
 [JsonSerializable(typeof(OpenAiSpeechWireRequest))]
 [JsonSerializable(typeof(OpenAiEmbeddingWireRequest))]
+[JsonSerializable(typeof(SearchSmugglingSeverity))]
+[JsonSerializable(typeof(SearchSmugglingOptions))]
+[JsonSerializable(typeof(SearchSmugglingAuditResult))]
+[JsonSerializable(typeof(List<SearchSmugglingAuditResult>))]
+[JsonSerializable(typeof(AgentRecipe))]
+[JsonSerializable(typeof(RecipeParameterSpec))]
+[JsonSerializable(typeof(List<RecipeParameterSpec>))]
+[JsonSerializable(typeof(RecipeMcpServerSpec))]
+[JsonSerializable(typeof(List<RecipeMcpServerSpec>))]
+[JsonSerializable(typeof(LeadWorkerEscalationEvent))]
+[JsonSerializable(typeof(List<LeadWorkerEscalationEvent>))]
+[JsonSerializable(typeof(LeadWorkerRunReport))]
 public partial class AdkJsonContext : JsonSerializerContext
 {
 }
