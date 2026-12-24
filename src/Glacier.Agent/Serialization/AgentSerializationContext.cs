@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using Glacier.Agent.Llm;
 using Glacier.Agent.Recipes;
+using Glacier.Agent.Reporting;
 using Glacier.Agent.Sandbox;
 using Glacier.Agent.Tools;
 using Glacier.Agent.Verification;
@@ -126,6 +127,16 @@ namespace Glacier.Agent.Serialization;
 [JsonSerializable(typeof(BenchSlipVariantSummary))]
 [JsonSerializable(typeof(BenchSlipComparisonReport))]
 [JsonSerializable(typeof(ChecklistFirstRunReport))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
+[JsonSerializable(typeof(HtmlWorkbenchSpan))]
+[JsonSerializable(typeof(List<HtmlWorkbenchSpan>))]
+[JsonSerializable(typeof(HtmlWorkbenchCodeNode))]
+[JsonSerializable(typeof(List<HtmlWorkbenchCodeNode>))]
+[JsonSerializable(typeof(HtmlWorkbenchCodeEdge))]
+[JsonSerializable(typeof(List<HtmlWorkbenchCodeEdge>))]
+[JsonSerializable(typeof(HtmlWorkbenchRoutingDecision))]
+[JsonSerializable(typeof(List<HtmlWorkbenchRoutingDecision>))]
+[JsonSerializable(typeof(HtmlWorkbenchReport))]
 public partial class AdkJsonContext : JsonSerializerContext
 {
 }
