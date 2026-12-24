@@ -2,6 +2,13 @@
 
 All notable changes to `Glacier.Agent` are documented here.
 
+## Unreleased
+
+- **Search-Smuggling Query Linter (`SearchSmugglingLinter`, `Glacier.Agent.Verification`):** Audits model-generated search queries against user prompt and prior hypothesis text for unprompted numeric claims, confirmation-biased phrasing, and lexical leakage; provides a pluggable `BeforeToolCall` hook supporting audit-only, rewrite-to-neutral, and fail-closed block modes.
+- **Declarative YAML/JSON Recipes (`AgentRecipe`, `AgentRecipeLoader`, `Glacier.Agent.Recipes`):** Zero-dependency YAML subset parser/writer and AOT JSON loader supporting block scalars, typed `parameters` (`{{var}}` substitution), `tags`, and out-of-process `mcp_servers` bindings.
+- **Lead/Worker Auto-Escalation (`LeadWorkerAgent`, `Glacier.Agent.Workflows`):** Plans with a Lead model, executes on a fast Worker model, detects repeated/consecutive tool failures, and automatically escalates back to the Lead for recovery guidance (with `FromRecipe` and optional `SearchSmugglingOptions` integration).
+- **Native AOT OTLP/HTTP Trace Exporter (`OtlpHttpTraceExporter`, `Glacier.Agent`):** Zero-reflection `Utf8JsonWriter` exporter subscribing to `ActivitySource` spans and posting OTLP/HTTP JSON batches to `/v1/traces` (default `http://127.0.0.1:4318`) with automatic loopback/LAN proxy bypass.
+
 ## v1.12.0 (2026-12-21)
 
 - **macOS `osx-arm64` Seatbelt Sandbox (`MacOsSandboxBackend`):** Added `MacOsNativeMethods.cs`, `MacOsSandboxBackend.cs`, `Native/glacier_sandbox.c` macOS support, bundled `libglacier_sandbox.dylib`, `OsProcessSandbox.cs` dispatch, and `MacOsSandboxTests.cs`.

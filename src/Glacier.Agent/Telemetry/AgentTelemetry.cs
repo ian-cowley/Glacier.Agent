@@ -19,4 +19,8 @@ public static class Telemetry
     public static readonly Counter<long> MoatStageRunsCounter = Meter.CreateCounter<long>("Glacier.Agent_moat_stage_runs_total", "runs", "Total number of MOAT pipeline role executions");
     public static readonly Counter<long> MoatHardwareGateChecksCounter = Meter.CreateCounter<long>("Glacier.Agent_moat_hardware_gate_checks_total", "checks", "Total number of MOAT hardware validation gate evaluations");
     public static readonly Counter<long> MoatLessonsExtractedCounter = Meter.CreateCounter<long>("Glacier.Agent_moat_lessons_extracted_total", "lessons", "Total number of MOAT compounding skill lessons extracted");
+    public static readonly Counter<long> SearchSmugglingAlertsCounter = Meter.CreateCounter<long>("Glacier.Agent_search_smuggling_alerts_total", "alerts", "Total number of search queries flagged for potential hypothesis leakage");
+    public static readonly Counter<long> LeadWorkerEscalationsCounter = Meter.CreateCounter<long>("Glacier.Agent_lead_worker_escalations_total", "escalations", "Total number of worker-to-lead model escalations");
+    public static readonly Counter<long> RecipeRunsCounter = Meter.CreateCounter<long>("Glacier.Agent_recipe_runs_total", "runs", "Total number of declarative agent recipe executions");
+    public static readonly Counter<long> OtlpSpansExportedCounter = Meter.CreateCounter<long>("Glacier.Agent_otlp_spans_exported_total", "spans", "Total number of trace spans exported over OTLP/HTTP");
 }
