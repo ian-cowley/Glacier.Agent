@@ -231,6 +231,18 @@ internal static class MacOsSandboxPolicy
 
         return mechanism;
     }
+
+    internal static void EnsurePgrpUsageExportAvailable(
+        bool hasMemoryLimit,
+        int? maxProcesses,
+        bool hasGetPgrpUsageExport)
+    {
+        if ((hasMemoryLimit || maxProcesses is > 1) && !hasGetPgrpUsageExport)
+        {
+            throw new PlatformNotSupportedException(
+                "macOS native sandbox library (libglacier_sandbox.dylib) is missing required export 'glacier_macos_get_pgrp_usage' required to enforce MemoryLimitBytes or MaxProcesses > 1.");
+        }
+    }
 }
 
 [SupportedOSPlatform("macos")]
@@ -403,6 +415,11 @@ internal static unsafe class MacOsSandboxBackend
             throw new PlatformNotSupportedException(
                 "macOS native sandbox library (libglacier_sandbox.dylib) could not be loaded or is missing required exports.");
         }
+
+        MacOsSandboxPolicy.EnsurePgrpUsageExportAvailable(
+            options.MemoryLimitBytes.HasValue,
+            options.MaxProcesses,
+            s_nativeGetPgrpUsage != null);
 
         ValidateInputs(options);
 

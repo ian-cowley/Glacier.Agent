@@ -9,9 +9,9 @@
 [![Website](https://img.shields.io/badge/Website-glaciersoftware.dev-06b6d4.svg)](https://glaciersoftware.dev/)
 [![Glacier Ecosystem](https://img.shields.io/badge/Glacier-Ecosystem-06b6d4.svg)](https://github.com/ian-cowley/Glacier.Ecosystem)
 
-`Glacier.Agent` is an autonomous agent runtime library for `.NET 10+` that puts tool execution, multi-agent coordination, vector recall, tokenization, MCP transport, and OS process sandboxing inside one library. You can run deterministic tool loops, connect stdio or in-memory MCP servers, and isolate untrusted tool processes without juggling Python frameworks or Node sidecars.
+`Glacier.Agent` (`v1.12.0`) is an autonomous agent runtime library for `.NET 10+` that puts tool execution, multi-agent coordination, vector recall, tokenization, MCP transport, and OS process sandboxing inside one library. You can run deterministic tool loops, connect stdio or in-memory MCP servers, and isolate untrusted tool processes without juggling Python frameworks or Node sidecars.
 
-Every subsystem avoids reflection and compiles cleanly under Native AOT (`IsAotCompatible=true`, `EnableTrimAnalyzer=true`), backed by source-generated JSON (`AgentSerializationContext`, `AgentMcpJsonContext`, `AdkJsonContext`). Hot paths stay compact in memory: `SimdRadixTrieTokenizer` encodes at `276M tokens/s` with AVX2, `HnswVectorIndex` queries `60.2k QPS` on stack buffers, and `OsProcessSandbox` enforces Win32 Job/AppContainer or Linux `clone3`/`seccomp-bpf` isolation fail-closed.
+Every subsystem avoids reflection and compiles cleanly under Native AOT (`IsAotCompatible=true`, `EnableTrimAnalyzer=true`), backed by source-generated JSON (`AgentSerializationContext`, `AgentMcpJsonContext`, `AdkJsonContext`). Hot paths stay compact in memory: `SimdRadixTrieTokenizer` encodes at `276M tokens/s` with AVX2, `HnswVectorIndex` queries `60.2k QPS` on stack buffers, and `OsProcessSandbox` enforces Win32 Job Objects/AppContainer, Linux `clone3`/`seccomp-bpf`, or macOS Seatbelt SBPL (`libglacier_sandbox.dylib`) isolation fail-closed.
 
 ![Glacier.Agent Architecture](assets/architecture.jpg)
 
@@ -47,19 +47,20 @@ var toolResult = await client.CallToolAsync("fetch_data", "{}");
 - **Tool Loops, Swarms & Multimodal Tools (`Runtime`, `Tools`):** Drive multi-step `IAgentChatModel` loops (`AgentExecutionEngine`), isolate mailbox actors (`AgentActor`, `ActorSupervisor`, `MultiAgentSwarm`), invoke local OpenAI-compatible media servers via `LocalMediaToolSuite` (`generate_image`, `speak_text`, `transcribe_audio`, `embed_media`), and gate architect escalation via `ConsultArchitectTool` (`0.742 us` skip fast-path).
 - **Hardware-Gated MOAT Pipelines (`Workflows`, `Verification`):** Run 5-role `HardwareGatedMigrationPipeline` loops guarded by `SandboxCompileGate`, `TargetArchitectureGate`, `NumericalParityGate`, `MinimalDiffHygieneGate`, and `IMoatSkillStore`.
 - **LLM Clients, Inline Media & Proxy Isolation (`Llm`, `Sessions`, `Telemetry`):** Call OpenAI-compatible or Gemini APIs with AOT `LlmInlineData`/`LlmPart.InlineData` binary attachments, streaming `<tool_call>` XML extraction (`QwenToolCallXmlParser`, `203.4 ns/chunk`), surrogate-pair repair, automatic loopback/LAN `HTTP_PROXY` bypass (`GlacierAgentHttpClientFactory` in `OpenAiService` and `StrixTeamClient`), disk session logs (`FileSessionProvider`), and OpenTelemetry spans (`AgentTelemetry`).
-- **OS Sandboxing, MCP, Tokenizer & Vectors:** Isolate untrusted subprocesses (`OsProcessSandbox`), bridge reflection-free MCP tools (`McpClient`, `McpServer`), encode UTF-8 via `SimdRadixTrieTokenizer`, and search `HnswVectorIndex` / `IvfPqVectorIndex`.
+- **OS Sandboxing, MCP, Tokenizer & Vectors:** Isolate untrusted subprocesses (`OsProcessSandbox` across Windows Job Objects/AppContainer, Linux `clone3`/`seccomp-bpf`, and macOS Seatbelt SBPL `libglacier_sandbox.dylib`), bridge reflection-free MCP tools (`McpClient`, `McpServer`), encode UTF-8 via `SimdRadixTrieTokenizer`, and search `HnswVectorIndex` / `IvfPqVectorIndex`.
 
 ## Benchmarks
 
-Measured in `Release` on AMD Ryzen AI 9 HX 370 (Windows 11, `.NET 10.0.15`):
+Measured in `Release` on AMD Ryzen AI 9 HX 370 (Windows 11, `.NET 10.0.15`) and Apple M6 (`macOS 27.3.0`, `.NET 10.0.16` `Arm64`):
 
-| Component | Workload | Throughput | Mean Latency |
+| Component | Workload | Throughput | Latency |
 | :--- | :--- | ---: | ---: |
 | `SimdRadixTrieTokenizer.Encode` | `1,000,000` iters (`209` tokens/iter) | `276,185,271 tokens/s` | `756 ms` total |
 | `AgentActor.TrySend` | `500,000` mailbox messages | `15,310,606 msgs/s` | — |
 | `StreamingToolCallContentFilter` | `10` split chunks/message | `4,917,001 chunks/s` | `203.4 ns/chunk` |
 | `HnswVectorIndex.Search` | `5,000` 128D vectors, `topK=10` | `60,210 queries/s` | `16.6 us/query` |
 | `HardwareGatedMigrationPipeline` | 5-role loop + gates + skill store | `16,032 runs/s` | `31.578 us` (BDN) |
+| `OsProcessSandbox` (`MacOsSandboxBackend`) | Apple M6 Seatbelt SBPL `/usr/bin/true` (`10` runs) | `macOS:seatbelt(fs,net)+setpgid+rlimit(core)` | **14.88 ms** median (`16.41 ms` p95) |
 
 ## Go Deeper
 

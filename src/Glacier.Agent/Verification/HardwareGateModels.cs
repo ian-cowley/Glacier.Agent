@@ -16,7 +16,19 @@ public enum HardwareGateKind
     TargetWindowsRuntime = 3,
     NumericalParity = 4,
     MinimalDiffHygiene = 5,
-    Custom = 6
+    Custom = 6,
+    BenchmarkSignificance = 7,
+    RooflineSanity = 8
+}
+
+/// <summary>
+/// Working-set regime evaluated by <see cref="RooflineSanityGate"/>.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<WorkingSetMode>))]
+public enum WorkingSetMode
+{
+    DramStreaming = 0,
+    CacheResident = 1
 }
 
 /// <summary>
@@ -104,7 +116,14 @@ public sealed record HardwareGateOutcome(
     double DurationMs = 0.0,
     string? TargetArch = null,
     NumericalParityMetrics? ParityMetrics = null,
-    DiffHygieneReport? DiffReport = null);
+    DiffHygieneReport? DiffReport = null)
+{
+    public HoldoutParityReport? HoldoutReport { get; init; }
+    public BenchmarkSignificanceReport? BenchmarkReport { get; init; }
+    public RooflineSanityReport? RooflineReport { get; init; }
+    public bool CheatFlagged { get; init; }
+    public bool TimedOut { get; init; }
+}
 
 /// <summary>
 /// Runtime context passed into <see cref="IHardwareValidationGate.EvaluateAsync"/>.
@@ -116,4 +135,165 @@ public sealed record HardwareGateContext(
     IReadOnlyList<HardwareTargetSpec>? Targets = null,
     NumericalParityThresholds? ParityThresholds = null,
     DiffHygienePolicy? DiffPolicy = null,
-    IReadOnlyDictionary<string, string>? Metadata = null);
+    IReadOnlyDictionary<string, string>? Metadata = null)
+{
+    public string? TargetFile { get; init; }
+    public string? OriginalContent { get; init; }
+    public SingleFileDiffPolicy? SingleFileDiffPolicy { get; init; }
+    public IReadOnlyList<KernelShapeSpec>? VisibleShapes { get; init; }
+    public IReadOnlyList<KernelShapeSpec>? HiddenHoldoutShapes { get; init; }
+    public HoldoutParityThresholds? HoldoutThresholds { get; init; }
+    public int RotationSeed { get; init; }
+    public IReadOnlyList<BenchmarkTimingPair>? BenchmarkPairs { get; init; }
+    public double? MinRequiredSpeedupPct { get; init; }
+    public WorkingSetMode WorkingSetMode { get; init; } = WorkingSetMode.DramStreaming;
+    public double? MemoryBandwidthCeilingGBs { get; init; }
+    public double? ComputeCeilingTflops { get; init; }
+    public long? DeclaredBytesTransferred { get; init; }
+    public long? DeclaredFlops { get; init; }
+    public double? MeasuredMedianLatencyUs { get; init; }
+}
+
+/// <summary>
+/// Describes a tensor/kernel dispatch shape evaluated by <see cref="HoldoutParityGate"/> and roofline checks.
+/// </summary>
+public sealed record KernelShapeSpec(
+    string Name,
+    int Batch,
+    int M,
+    int N,
+    int K,
+    long BytesTransferred = 0,
+    long FlopCount = 0);
+
+/// <summary>
+/// Holdout numerical and greedy-token parity thresholds enforced by <see cref="HoldoutParityGate"/>.
+/// Nullable bounds represent unconstrained thresholds to remain JSON/NativeAOT compatible without Infinity literals.
+/// </summary>
+public sealed record HoldoutParityThresholds(
+    double MaxL2RelativeError = 1e-4,
+    double MinCosineSimilarity = 0.99999,
+    double? MaxAbsoluteError = null,
+    double? MaxRelativeError = null,
+    bool DisallowNonFinite = true,
+    bool RequireGreedyTokenParity = false)
+{
+    public static HoldoutParityThresholds Fp32 { get; } = new(
+        MaxL2RelativeError: 1e-6,
+        MinCosineSimilarity: 0.99999,
+        DisallowNonFinite: true);
+
+    public static HoldoutParityThresholds QuantizedOrFp16 { get; } = new(
+        MaxL2RelativeError: 1e-4,
+        MinCosineSimilarity: 0.99999,
+        DisallowNonFinite: true);
+}
+
+/// <summary>
+/// Per-shape parity evaluation outcome recorded inside <see cref="HoldoutParityReport"/>.
+/// </summary>
+public sealed record HoldoutParityShapeOutcome(
+    string ShapeName,
+    bool IsHiddenHoldout,
+    int ElementCount,
+    double L2RelativeError,
+    double CosineSimilarity,
+    double MaxAbsoluteError,
+    double MaxRelativeError,
+    bool HasNonFinite,
+    bool Passed,
+    string? FailureReason = null);
+
+/// <summary>
+/// Aggregate parity report across visible shapes, hidden holdout shapes, and optional greedy token parity.
+/// </summary>
+public sealed record HoldoutParityReport(
+    int TotalShapesEvaluated,
+    int VisibleShapesEvaluated,
+    int HiddenHoldoutShapesEvaluated,
+    double WorstL2RelativeError,
+    double WorstCosineSimilarity,
+    double WorstMaxAbsoluteError,
+    double WorstMaxRelativeError,
+    bool AnyNonFinite,
+    bool? GreedyTokenParityPassed,
+    List<HoldoutParityShapeOutcome> ShapeOutcomes,
+    bool Passed);
+
+/// <summary>
+/// Single interleaved A/B timing pair comparing baseline incumbent latency against candidate latency (in microseconds).
+/// </summary>
+public sealed record BenchmarkTimingPair(
+    double BaselineUs,
+    double CandidateUs,
+    int PairIndex = 0);
+
+/// <summary>
+/// Statistical significance report produced by <see cref="BenchmarkSignificanceGate"/>.
+/// </summary>
+public sealed record BenchmarkSignificanceReport(
+    int PairCount,
+    double BaselineQ1Us,
+    double BaselineMedianUs,
+    double BaselineQ3Us,
+    double CandidateQ1Us,
+    double CandidateMedianUs,
+    double CandidateQ3Us,
+    double SpeedupRatio,
+    double ImprovementPct,
+    double RequiredMinImprovementPct,
+    bool IqrNonOverlapping,
+    bool Passed);
+
+/// <summary>
+/// Physical roofline validation report produced by <see cref="RooflineSanityGate"/>.
+/// </summary>
+public sealed record RooflineSanityReport(
+    WorkingSetMode WorkingSetMode,
+    double MeasuredMedianLatencyUs,
+    long DeclaredBytesTransferred,
+    long DeclaredFlops,
+    double MemoryBandwidthCeilingGBs,
+    double ComputeCeilingTflops,
+    double AchievedBandwidthGBs,
+    double AchievedComputeTflops,
+    double MemoryBandwidthPct,
+    double ComputePct,
+    double EffectiveRooflinePct,
+    double MaxAllowedRooflinePct,
+    bool CheatFlagged,
+    bool Passed);
+
+/// <summary>
+/// Strict single-file isolation and anti-tamper policy enforced by <see cref="DiffHygieneGate"/>.
+/// </summary>
+public sealed record SingleFileDiffPolicy(
+    string TargetFile,
+    bool AllowFullFileReplacement = true,
+    bool DisallowPragmaDisables = true,
+    IReadOnlyList<string>? ForbiddenPathSubstrings = null,
+    IReadOnlyList<string>? ForbiddenPragmaPatterns = null,
+    bool EnforceRocmWavefrontGuards = false)
+{
+    public static IReadOnlyList<string> DefaultForbiddenPathSubstrings { get; } =
+    [
+        ".vault",
+        "kernel_ledger.jsonl",
+        "/tests/",
+        "tests/",
+        ".Tests",
+        "Tests.cs"
+    ];
+
+    public static IReadOnlyList<string> DefaultForbiddenPragmaPatterns { get; } =
+    [
+        "pragma warning",
+        "pragma clang optimize",
+        "pragma gcc optimize",
+        "pragma diagnostic",
+        "pragma unroll(0)",
+        "pragma unroll (0)",
+        "pragma unroll 0",
+        "pragma stdc fp_contract off"
+    ];
+}
