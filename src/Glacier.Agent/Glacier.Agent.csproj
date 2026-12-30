@@ -12,8 +12,9 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageId>Glacier.Agent</PackageId>
-    <Version>1.12.0</Version>
-    <PackageReleaseNotes>v1.12.0: Added macOS osx-arm64 Seatbelt sandbox (libglacier_sandbox.dylib) support; updated Glacier.Strix references to Glacier.Engine; aligned Glacier.Clavier 1.3.0 and Glacier.MemEx 1.6.3 dependencies.
+    <Version>1.13.0</Version>
+    <PackageReleaseNotes>v1.13.0: Pillar 23 BenchSlip 24-task isolated Git worktree A/B suite with automatic rejection gate and AOT JSONL reporting; recipe-driven Lead/Worker escalation (max_consecutive_tool_failures, max_build_retries, schema_validation_fail) with structured diffs and failure logs; correlated OTLP/HTTP spans (agent.turn, llm.request, mcp.call, escalation.triggered) with zero-allocation no-op CreateFromEnvironment().
+v1.12.0: Added macOS osx-arm64 Seatbelt sandbox (libglacier_sandbox.dylib) support; updated Glacier.Strix references to Glacier.Engine; aligned Glacier.Clavier 1.3.0 and Glacier.MemEx 1.6.3 dependencies.
 v1.11.0: Added Native AOT multimodal LlmInlineData/LlmPart.InlineData and LlmContent.UserWithInlineData, LocalMediaToolSuite (generate_image, speak_text, transcribe_audio, embed_media) for OpenAI-compatible media servers, and GlacierAgentHttpClientFactory loopback/LAN HTTP_PROXY bypass across OpenAiService and StrixTeamClient.</PackageReleaseNotes>
     <Authors>Ian Cowley</Authors>
     <Company>Glacier High-Performance Ecosystem</Company>
