@@ -189,6 +189,12 @@ public static partial class AgentRecipeLoader
         sb.Append("max_turns: ").AppendLine(recipe.MaxTurns.ToString(CultureInfo.InvariantCulture));
         sb.Append("timeout_seconds: ").AppendLine(recipe.TimeoutSeconds.ToString(CultureInfo.InvariantCulture));
         sb.Append("escalation_failure_threshold: ").AppendLine(recipe.EscalationFailureThreshold.ToString(CultureInfo.InvariantCulture));
+        if (recipe.MaxConsecutiveToolFailures.HasValue)
+            sb.Append("max_consecutive_tool_failures: ").AppendLine(recipe.MaxConsecutiveToolFailures.Value.ToString(CultureInfo.InvariantCulture));
+        if (recipe.MaxBuildRetries.HasValue)
+            sb.Append("max_build_retries: ").AppendLine(recipe.MaxBuildRetries.Value.ToString(CultureInfo.InvariantCulture));
+        if (recipe.SchemaValidationFail.HasValue)
+            sb.Append("schema_validation_fail: ").AppendLine(recipe.SchemaValidationFail.Value ? "true" : "false");
         sb.Append("max_escalations: ").AppendLine(recipe.MaxEscalations.ToString(CultureInfo.InvariantCulture));
         sb.Append("enable_search_smuggling_guard: ").AppendLine(recipe.EnableSearchSmugglingGuard ? "true" : "false");
 
@@ -267,6 +273,10 @@ public static partial class AgentRecipeLoader
             errors.Add("Recipe 'timeout_seconds' must be positive.");
         if (recipe.EscalationFailureThreshold <= 0)
             errors.Add("Recipe 'escalation_failure_threshold' must be positive.");
+        if (recipe.MaxConsecutiveToolFailures is <= 0)
+            errors.Add("Recipe 'max_consecutive_tool_failures' must be positive.");
+        if (recipe.MaxBuildRetries is <= 0)
+            errors.Add("Recipe 'max_build_retries' must be positive.");
         if (recipe.MaxEscalations < 0)
             errors.Add("Recipe 'max_escalations' cannot be negative.");
 
@@ -346,6 +356,15 @@ public static partial class AgentRecipeLoader
                 break;
             case "escalation_failure_threshold" or "escalationfailurethreshold":
                 if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int eft)) r.EscalationFailureThreshold = eft;
+                break;
+            case "max_consecutive_tool_failures" or "maxconsecutivetoolfailures":
+                if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int mctf)) r.MaxConsecutiveToolFailures = mctf;
+                break;
+            case "max_build_retries" or "maxbuildretries":
+                if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int mbr)) r.MaxBuildRetries = mbr;
+                break;
+            case "schema_validation_fail" or "schemavalidationfail":
+                if (bool.TryParse(value, out bool svf)) r.SchemaValidationFail = svf;
                 break;
             case "max_escalations" or "maxescalations":
                 if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int me)) r.MaxEscalations = me;

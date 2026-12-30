@@ -238,24 +238,50 @@ public sealed class McpClient : IAsyncDisposable, IDisposable
             ? null
             : ParseValidatedJson(argumentsJson, nameof(argumentsJson));
 
-        JsonElement result = await SendRequestAsync("tools/call", writer =>
+        using System.Diagnostics.Activity? mcpActivity = Telemetry.ActivitySource.StartActivity("mcp.call", System.Diagnostics.ActivityKind.Client);
+        if (mcpActivity is { IsAllDataRequested: true })
         {
-            writer.WriteStartObject();
-            writer.WriteString("name", name);
-            writer.WritePropertyName("arguments");
-            if (parsedArgs is not null)
-            {
-                parsedArgs.RootElement.WriteTo(writer);
-            }
-            else
+            mcpActivity.SetTag("mcp.tool", name);
+        }
+
+        try
+        {
+            JsonElement result = await SendRequestAsync("tools/call", writer =>
             {
                 writer.WriteStartObject();
+                writer.WriteString("name", name);
+                writer.WritePropertyName("arguments");
+                if (parsedArgs is not null)
+                {
+                    parsedArgs.RootElement.WriteTo(writer);
+                }
+                else
+                {
+                    writer.WriteStartObject();
+                    writer.WriteEndObject();
+                }
                 writer.WriteEndObject();
-            }
-            writer.WriteEndObject();
-        }, ct).ConfigureAwait(false);
+            }, ct).ConfigureAwait(false);
 
-        return JsonSerializer.Deserialize(result, AgentMcpJsonContext.Default.McpToolCallResult)!;
+            McpToolCallResult callResult = JsonSerializer.Deserialize(result, AgentMcpJsonContext.Default.McpToolCallResult)!;
+            if (mcpActivity is { IsAllDataRequested: true })
+            {
+                mcpActivity.SetTag("mcp.is_error", callResult.IsError);
+                if (callResult.IsError)
+                {
+                    mcpActivity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, "MCP tool returned error");
+                }
+            }
+            return callResult;
+        }
+        catch (Exception ex)
+        {
+            if (mcpActivity is { IsAllDataRequested: true })
+            {
+                mcpActivity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, ex.Message);
+            }
+            throw;
+        }
     }
 
     private static JsonDocument ParseValidatedJson(string json, string paramName)

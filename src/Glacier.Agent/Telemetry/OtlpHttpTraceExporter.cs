@@ -66,6 +66,26 @@ public sealed class OtlpHttpTraceExporter : IDisposable
 
     public Uri TracesEndpoint => _tracesUri;
 
+    /// <summary>
+    /// Creates an <see cref="OtlpHttpTraceExporter"/> only when <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>
+    /// is configured in the environment; otherwise returns <see langword="null"/> with zero
+    /// listener or HTTP client allocation overhead.
+    /// </summary>
+    public static OtlpHttpTraceExporter? CreateFromEnvironment(
+        OtlpTraceExporterOptions? baseOptions = null,
+        HttpClient? httpClient = null)
+    {
+        string? envEndpoint = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT");
+        if (string.IsNullOrWhiteSpace(envEndpoint))
+        {
+            return null;
+        }
+
+        OtlpTraceExporterOptions opts = baseOptions ?? new OtlpTraceExporterOptions();
+        opts.Endpoint = envEndpoint;
+        return new OtlpHttpTraceExporter(opts, httpClient);
+    }
+
     public int QueuedSpanCount
     {
         get
