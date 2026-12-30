@@ -19,6 +19,9 @@ public sealed class AgentRecipe
     public int MaxTurns { get; set; } = 12;
     public int TimeoutSeconds { get; set; } = 300;
     public int EscalationFailureThreshold { get; set; } = 2;
+    public int? MaxConsecutiveToolFailures { get; set; }
+    public int? MaxBuildRetries { get; set; }
+    public bool? SchemaValidationFail { get; set; }
     public int MaxEscalations { get; set; } = 3;
     public bool EnableSearchSmugglingGuard { get; set; }
     public List<string> Tags { get; set; } = [];
