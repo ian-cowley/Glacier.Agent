@@ -2,8 +2,10 @@
 
 All notable changes to `Glacier.Agent` are documented here.
 
-## Unreleased
+## v1.13.0 (2026-12-30)
 
+- **Pillar 23 `BenchSlip` Worktree Suite, Lead/Worker Escalation & OTLP Spans (`PR #49`, `PR #51`):** Added 24-task isolated Git worktree A/B suite with automatic rejection gate and AOT JSONL reporting; recipe-driven Lead/Worker escalation (`max_consecutive_tool_failures`, `max_build_retries`, `schema_validation_fail`) with structured diffs and failure logs; correlated OTLP/HTTP spans (`agent.turn`, `llm.request`, `mcp.call`, `escalation.triggered`) with zero-allocation no-op `CreateFromEnvironment()`.
+- **Offline HTML Trace Workbench & `BenchSlipHarness` (`PR #42`, `PR #44`, `PR #46`):** Added offline interactive HTML trace and CodeGraph workbench renderer, `BenchSlipHarness`, `ChecklistFirstAgent` with AOT serialization, YAML recipes, `LeadWorkerAgent`, `OtlpHttpTraceExporter`, and `SearchSmugglingLinter`.
 - **Search-Smuggling Query Linter (`SearchSmugglingLinter`, `Glacier.Agent.Verification`):** Audits model-generated search queries against user prompt and prior hypothesis text for unprompted numeric claims, confirmation-biased phrasing, and lexical leakage; provides a pluggable `BeforeToolCall` hook supporting audit-only, rewrite-to-neutral, and fail-closed block modes.
 - **Declarative YAML/JSON Recipes (`AgentRecipe`, `AgentRecipeLoader`, `Glacier.Agent.Recipes`):** Zero-dependency YAML subset parser/writer and AOT JSON loader supporting block scalars, typed `parameters` (`{{var}}` substitution), `tags`, and out-of-process `mcp_servers` bindings.
 - **Lead/Worker Auto-Escalation (`LeadWorkerAgent`, `Glacier.Agent.Workflows`):** Plans with a Lead model, executes on a fast Worker model, detects repeated/consecutive tool failures, and automatically escalates back to the Lead for recovery guidance (with `FromRecipe` and optional `SearchSmugglingOptions` integration).
